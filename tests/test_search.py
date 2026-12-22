@@ -78,6 +78,41 @@ def test_ways_that_do_not_meet(street):
     assert r["elements"][0]["metres"] == pytest.approx(12, abs=1)
 
 
+def test_a_jump_does_not_hide_the_closed_way_behind_it(world):
+    """Farm tracks have long straight segments. The jump next to the junction must not look
+    cheaper than the closed track it leads to."""
+    world.way([(0, 0), (400, 0)], highway="unclassified")
+    track = world.way([(400, 0), (800, 0)], highway="track", vehicle="agricultural")
+    world.way([(800, 0), (1200, 0)], highway="unclassified")
+    world.way([(400, 0), (400, 900), (800, 900), (800, 0)], highway="unclassified")
+    world.ride([(0, 0), (1200, 0)], there=80, back=60)
+    r = the_one(world)
+    assert (r["id"], r["kinds"]) == (f"way/{track}@access", ["access"])
+
+
+def test_a_closed_way_that_is_not_connected_either(world):
+    world.way([(0, 0), (400, 0)], highway="unclassified")
+    track = world.way([(410, 0), (800, 0)], highway="track", vehicle="agricultural")
+    world.way([(800, 0), (1200, 0)], highway="unclassified")
+    world.way([(400, 0), (400, 900), (800, 900), (800, 0)], highway="unclassified")
+    world.ride([(0, 0), (1200, 0)], there=80, back=60)
+    r = the_one(world)
+    assert (r["id"], r["kinds"]) == (f"way/{track}@access", ["access", "connection"])
+
+
+def test_a_road_closed_to_bicycles_is_not_a_missing_way(street):
+    street.way([(480, 0), (520, 0)], highway="trunk", motorroad="yes")
+    assert find(street) == ([], {"mapped that way on purpose": 1})
+
+
+def test_a_ferry_is_not_a_missing_way(world):
+    world.way([(0, 0), (450, 0)], highway="residential")
+    world.way([(860, 0), (1200, 0)], highway="residential")
+    world.way([(450, 90), (860, 90)], route="ferry")
+    world.ride([(0, 0), (1200, 0)], there=80, back=60)
+    assert find(world) == ([], {"ferry": 1})
+
+
 def test_nothing_on_the_map(world):
     world.way([(0, 0), (450, 0)], highway="residential")
     world.way([(560, 0), (1000, 0)], highway="residential")
@@ -85,7 +120,7 @@ def test_nothing_on_the_map(world):
     r = the_one(world)
     assert r["kinds"] == ["missing_way"]
     assert r["id"].startswith("missing_way@")
-    assert r["elements"] == []
+    assert r["elements"] == [] == r["beside"]
 
 
 @pytest.mark.parametrize(

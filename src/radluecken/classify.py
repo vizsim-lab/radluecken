@@ -55,8 +55,9 @@ def maintained(tags, edited: int, as_of: date, months: int = 12) -> bool:
     return datetime.fromtimestamp(edited).date() >= limit
 
 
-# Traffic signs that open or close a way to bicycles, by their numbers in traffic_sign=*.
-SIGNS_YES = frozenset({"237", "240", "241", "241-30", "241-31", "244", "244.1", "1022-10"})
+# Traffic signs that open or close a way to bicycles, by their numbers in traffic_sign=*. Those
+# that close it to motor vehicles only (251, 255, 260) leave it open to bicycles.
+SIGNS_YES = frozenset({"237", "240", "241", "241-30", "241-31", "244", "244.1", "1022-10", "251", "255", "260"})
 SIGNS_NO = frozenset({"239", "242", "242.1", "250", "254"})
 
 

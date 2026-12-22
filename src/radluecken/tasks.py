@@ -27,12 +27,12 @@ def priority(record) -> str:
         return "high" if many and clear else "medium" if many or clear else "low"
     lead = record["kinds"][0]
     points = (record["rides"] >= 100) + (record["rides"] >= 200)
-    points += (
-        record["pushing"] is None or record["pushing"] > record["length"] * 2.75 + 150
-    )  # no way round on foot either
+    # Not even pushing the bicycle helps.
+    points += record["pushing"] is None or record["pushing"] > record["length"] * 2.75 + 150
     points += any(classify.sign_says(e["tags"]) for e in record["elements"])
     if lead in (classify.UNTAGGED, classify.ACCESS):
         points += record["blocked_m"] <= 30  # a small piece breaks the route
+    if lead == classify.UNTAGGED:
         points -= record["blocked_m"] > 150  # people cutting through a park: often really not allowed
     return "high" if points >= 2 else "medium" if points == 1 else "low"
 

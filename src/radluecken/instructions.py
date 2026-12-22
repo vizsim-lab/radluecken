@@ -35,12 +35,15 @@ Ohne `bicycle=*` fahren Router nicht über einen Fußweg. Trage bitte ein, was v
 - kein Schild und nicht als Gehweg erkennbar → `highway=path` oder `bicycle=yes`
 - Gehweg ohne Freigabe → `bicycle=no`, bei einem kurzen Schiebestück im Zug eines Radwegs `bicycle=dismount`""",
     classify.ACCESS: """\
-`vehicle=*` und `access=*` sperren auch für Fahrräder, solange `bicycle=*` fehlt.
+`vehicle=*` und `access=*` sperren auch für Fahrräder, solange `bicycle=*` fehlt. Es kommt auf das Schild an:
 
-- Verbot für Fahrzeuge aller Art (250) ohne Zusatz → gilt auch fürs Rad, bitte `traffic_sign=DE:250` ergänzen
-- mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
-- nur für Kfz gesperrt (260) → `motor_vehicle=no` statt `vehicle=no`
-- Privatweg → `bicycle=permissive`, wenn Radfahren geduldet ist, sonst `bicycle=private`""",
+- Verbot für Kraftfahrzeuge (260), oft mit „Landwirtschaftlicher Verkehr frei“ → `motor_vehicle=agricultural` statt \
+`vehicle=agricultural`. Räder dürfen durch.
+- Verbot für Fahrzeuge aller Art (250) → gilt auch fürs Rad. Dann nur `traffic_sign=DE:250` ergänzen.
+- 250 mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
+- Privatweg → `bicycle=permissive`, wenn Radfahren geduldet ist, sonst `bicycle=private`
+
+Oft geht die Sperre auf den nächsten Abschnitten weiter. Bitte prüfe sie gleich mit.""",
     classify.BLOCKED: """\
 An diesem Punkt endet für Router der Weg.
 
@@ -98,6 +101,13 @@ CROSSING = (
     "- Querung mit Radfurt oder Fahrrad-Symbol in der Ampel → `bicycle=yes`; fehlt die Radfurt in OSM, ergänze sie"
 )
 
+# With this share of rides against the direction, the direction itself may be wrong.
+WRONG_WAY_SHARE = 0.65
+WRONG_WAY = (
+    "**Die meisten fuhren hier entgegen der eingetragenen Richtung.** Prüfe deshalb zuerst, ob die Einbahnrichtung "
+    "in OSM stimmt. Falls nicht, drehe den Weg um."
+)
+
 # Shown per element: what decides whether a bicycle gets through.
 DECISIVE = (
     "highway",
@@ -121,7 +131,7 @@ _BICYCLE = ("bicycle", WIKI + "Key:bicycle")
 _FACILITIES = ("Radverkehrsanlagen kartieren", WIKI + "Bicycle/Radverkehrsanlagen_kartieren")
 LINKS = {  # kind -> signs for the tool, wiki pages
     classify.UNTAGGED: ("239,1022-10", [_BICYCLE, _FACILITIES]),
-    classify.ACCESS: ("250,1022-10", [("access", WIKI + "Key:access"), _BICYCLE]),
+    classify.ACCESS: ("260,1026-36", [("access", WIKI + "Key:access"), _BICYCLE]),
     classify.BLOCKED: (None, [("barrier", WIKI + "Key:barrier"), _BICYCLE]),
     classify.UNCONNECTED: (None, [_FACILITIES]),
     classify.SIDEPATH: ("240", [_BICYCLE, _FACILITIES]),
@@ -135,9 +145,11 @@ def text(record) -> str:
     """The task text of one finding, in Markdown."""
     kind = record["kinds"][0]
     parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
-    elements = _elements(record)
+    elements = _elements(record["elements"])
     if elements:
         parts.append(f"**So steht es in OSM:**\n\n{elements}")
+    elif record.get("beside"):
+        parts.append(f"**In OSM liegt dort nur:**\n\n{_elements(record['beside'])}")
     parts.append(f"---\n\n### 🔍 Bitte prüfen\n\n{_check(record)}")
     parts.append(f"---\n\n### 🖼️ Bild & Karte\n\n{_image_line(record)}\n\n{_map_lines(record)}")
     parts.append(f"---\n\n### 📚 Nützliche Links\n\n{_links(kind)}")
@@ -175,10 +187,10 @@ def metres(m: float) -> str:
     return f"{round(m, -1):.0f} m" if m >= 20 else f"{m:.0f} m"
 
 
-def _elements(record, most: int = 5) -> str:
+def _elements(elements, most: int = 5) -> str:
     """One line per OSM element: link, the tags that matter, what is odd about them."""
     per = {}
-    for e in record["elements"]:
+    for e in elements:
         per.setdefault((e["type"], e["id"]), []).append(e)
     lines = []
     for (what, number), causes in per.items():
@@ -198,8 +210,10 @@ def _elements(record, most: int = 5) -> str:
 def _note(e) -> str | None:
     if e["kind"] == classify.UNCONNECTED:
         return f"kein Anschluss an [Knoten {e['node']}]({_osm('node', e['node'])}), {max(e['metres'], 1):.0f} m daneben"
+    if e["kind"] in (classify.UNTAGGED, classify.ACCESS) and classify.sign_says(e["tags"]):
+        return "laut `traffic_sign` für Räder frei"
     if e["kind"] == classify.UNTAGGED:
-        return "laut `traffic_sign` für Räder frei" if classify.sign_says(e["tags"]) else "kein `bicycle=*`"
+        return "kein `bicycle=*`"
     if e["kind"] == classify.OUTDATED:
         return f"zuletzt bearbeitet am {_date(e['edited'])}"
     return None
@@ -215,6 +229,8 @@ def _check(record) -> str:
     crossing = any(e["tags"].get("footway") == "crossing" for e in record["elements"])
     if kind == classify.UNTAGGED and crossing:
         out += "\n" + CROSSING
+    if kind == classify.DIRECTION and record.get("share", 0) >= WRONG_WAY_SHARE:
+        out = f"{WRONG_WAY}\n\n{out}"
     if others:
         out += "\n\n**Außerdem:** " + " ".join(ALSO[k] for k in others if k in ALSO)
     return out

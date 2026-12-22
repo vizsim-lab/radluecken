@@ -60,6 +60,8 @@ for _g, _f in {
     rules.ACCESS: 1.6,
     rules.ONEWAY: 1.5,
     rules.CONSTRUCTION: 1.8,
+    rules.MOTORWAY: 3,
+    rules.NO_WAY: 2,
     CONNECTION: 1,
 }.items():
     LOOSE[_g] = _f
@@ -400,19 +402,33 @@ class Search:
         source = np.repeat(np.arange(len(n.x)), np.diff(g.offs))
         far = np.where(np.isfinite(away), away, 60.0)
         keep = close[source] & close[g.target]
+        # A motorway explains the rides only where they were on it, not when it runs beside them.
+        keep &= ~np.isin(g.reason, (rules.MOTORWAY, rules.NO_WAY)) | ((far[source] < 15) & (far[g.target] < 15))
         b = np.flatnonzero(keep)
         factor = 1 + (far[source[b]] + far[g.target[b]]) / 20
-        rest = np.concatenate([t, 1 - t]) * np.tile(n.sl[s], 2)
-        jump = np.tile(gap * 5 + 40, 2) + rest
+
+        # A jump goes from node k to position t on segment s, and on along s to one of its ends
+        # (or the other way round). What s allows counts for that rest, too.
         num = np.tile(np.arange(len(k)), 2)
-        targets = np.concatenate([n.sa[s], n.sb[s]])
-        start = np.tile(k, 2)
-        src = np.concatenate([source[b], start, targets])
-        dst = np.concatenate([g.target[b], targets, start])
-        cost = np.concatenate([g.length[b] * factor, jump, jump])
-        real = np.concatenate([g.length[b], np.tile(gap, 2) + rest, np.tile(gap, 2) + rest])
-        reason = np.concatenate([g.reason[b], np.full(2 * len(start), CONNECTION, np.uint8)])
-        number = np.concatenate([g.segment[b], num, num])
+        start, targets = np.tile(k, 2), np.concatenate([n.sa[s], n.sb[s]])
+        rest = np.concatenate([t, 1 - t]) * np.tile(n.sl[s], 2)
+        there = np.concatenate([self.sbwd[s], self.sfwd[s]])
+        back = np.concatenate([self.sfwd[s], self.sbwd[s]])
+        dearer = rest * (1 + (far[start] + far[targets]) / 20)
+        jumps = []
+        for a, z, rest_reason in ((start, targets, there), (targets, start, back)):
+            m = LOOSE[rest_reason] > 0
+            cost = np.tile(gap * 5 + 40, 2) + dearer * LOOSE[rest_reason]
+            jumps.append((a[m], z[m], cost[m], (np.tile(gap, 2) + rest)[m], num[m], rest[m], rest_reason[m]))
+        a, z, cost, real, num, rest, rest_reason = (np.concatenate(v) for v in zip(*jumps))
+        src = np.concatenate([source[b], a])
+        dst = np.concatenate([g.target[b], z])
+        cost = np.concatenate([g.length[b] * factor, cost])
+        real = np.concatenate([g.length[b], real])
+        reason = np.concatenate([g.reason[b], np.full(len(a), CONNECTION, np.uint8)])
+        number = np.concatenate([g.segment[b], num])
+        rest = np.concatenate([np.zeros(len(b)), rest])
+        rest_reason = np.concatenate([np.zeros(len(b), np.uint8), rest_reason])
         o = np.argsort(src, kind="stable")
         return {
             "offs": np.concatenate([[0], np.cumsum(np.bincount(src, minlength=len(n.x)))]).astype(np.int64),
@@ -421,6 +437,8 @@ class Search:
             "reason": reason[o],
             "number": number[o],
             "real": real[o],
+            "rest": rest[o],
+            "rest_reason": rest_reason[o],
             "k": k,
             "s": s,
             "t": t,
@@ -507,6 +525,10 @@ class Search:
                         line=((float(n.x[k]), float(n.y[k])), (float(zx), float(zy))),
                     )
                 )
+                rest, rest_reason = float(loose["rest"][a]), int(loose["rest_reason"][a])
+                if rest_reason != rules.OPEN and rest > 0.5:
+                    x, y = float(n.x[n.sa[s]] + n.x[n.sb[s]]) / 2, float(n.y[n.sa[s]] + n.y[n.sb[s]]) / 2
+                    out.append(Cause(rest_reason, way=int(n.sw[s]), metres=rest, x=x, y=y))
             elif reason != rules.OPEN:
                 out.append(
                     Cause(
@@ -572,12 +594,13 @@ def group_pieces(pieces, net: Network):
                 keys.append((u.reason, "node", u.node))
             for k in keys:
                 parent[root(i)] = root(seen.setdefault(k, i))
-    # Where the map has nothing there is no element to share, only the place.
-    missing = [i for i, s in enumerate(pieces) if s.causes[0].reason == MISSING_WAY]
-    if missing:
-        mids = shapely.points([(pieces[i].causes[0].x, pieces[i].causes[0].y) for i in missing])
-        for a, b in shapely.STRtree(mids).query(mids, predicate="dwithin", distance=40.0).T.tolist():
-            parent[root(missing[a])] = root(missing[b])
+    # Both directions of a hole in the map share no element, only the place.
+    for reason, reach in ((MISSING_WAY, 40.0), (CONNECTION, 15.0)):
+        spots = [(i, u.x, u.y) for i, s in enumerate(pieces) for u in s.causes if u.reason == reason]
+        if spots:
+            points = shapely.points([spot[1:] for spot in spots])
+            for a, b in shapely.STRtree(points).query(points, predicate="dwithin", distance=reach).T.tolist():
+                parent[root(spots[a][0])] = root(spots[b][0])
     groups = defaultdict(list)
     for i, s in enumerate(pieces):
         groups[root(i)].append(s)

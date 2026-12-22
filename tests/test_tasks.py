@@ -25,6 +25,27 @@ def test_text_of_a_oneway_street():
     assert "`oneway:bicycle=no`" in text and "`oneway:bicycle=yes`" in text
 
 
+def test_most_rides_against_the_direction_question_the_direction():
+    assert "ob die Einbahnrichtung in OSM stimmt" in instructions.text(street(along=5, against=95, share=0.95))
+    assert "ob die Einbahnrichtung in OSM stimmt" not in instructions.text(street())
+
+
+def test_where_a_way_is_missing_the_text_names_what_is_there():
+    beside = [gap()["elements"][0] | {"kind": "beside", "id": 77, "tags": {"highway": "track"}}]
+    text = instructions.text(gap(kinds=["missing_way"], elements=[], beside=beside))
+    assert (
+        "**In OSM liegt dort nur:**\n\n- [**Weg 77**](https://www.openstreetmap.org/way/77): `highway=track`\n" in text
+    )
+
+
+def test_a_sign_on_the_way_that_contradicts_the_tags_is_named():
+    e = gap()["elements"][0] | {
+        "kind": "access",
+        "tags": {"highway": "track", "vehicle": "agricultural", "traffic_sign": "DE:260,1026-36"},
+    }
+    assert "laut `traffic_sign` für Räder frei" in instructions.text(gap(kinds=["access"], elements=[e]))
+
+
 def test_no_route_at_all():
     assert "**keine Route**" in instructions.text(gap(route=gap()["route"] | {"now": None}))
 

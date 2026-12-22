@@ -148,6 +148,8 @@ def from_gaps(groups, net: Network, as_of: date, min_rides: int = 50):
                 why = "oneway only (campaign of its own)"
             elif _long_sidewalk(s, net):
                 why = "long sidewalk beside a road"
+            elif kinds == [classify.MISSING] and _ferry_beside(s, net):
+                why = "ferry"
             elif classify.DELIBERATE not in kinds:
                 remaining.append((s, kinds))
         if remaining:
@@ -162,6 +164,11 @@ def _long_sidewalk(s, net):
         sum(u.metres for u in s.causes if u.reason == rules.FOOTWAY and net.tags[u.way].get("footway") == "sidewalk")
         > SIDEWALK_M
     )
+
+
+def _ferry_beside(s, net):
+    near = net.tree.query(shapely.linestrings(s.line), predicate="dwithin", distance=200)
+    return any(net.tags[w].get("_other") == "ferry" for w in np.unique(net.sw[near]))
 
 
 def _record(remaining, net, as_of):
@@ -210,6 +217,10 @@ def _record(remaining, net, as_of):
         "blocked_m": round(sum(u.metres for u, _ in causes if u.reason not in (CONNECTION, MISSING_WAY)), 1),
         "route": {"start": _degrees(x0, y0), "end": _degrees(x1, y1), "ridden": round(ridden), "now": None},
         "elements": [e for e in (_element(u, net, k) for u, k in causes) if e],
+        # What the map does have where a way is missing, to start from.
+        "beside": [_way_element(net, w, "beside", m) for w, m in sorted(main.beside.items(), key=lambda p: -p[1])[:3]]
+        if lead.reason == MISSING_WAY
+        else [],
         "reasons": sorted({NAME[u.reason] for u, _ in causes}),
         "as_of": as_of.isoformat(),
     }
