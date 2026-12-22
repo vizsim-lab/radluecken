@@ -57,7 +57,7 @@ def add_images(records, token: str, workers: int = 8) -> int:
         if record.get("gates"):
             return _of_oneway(record, of_one, around, mapillary.plate_below)
         if record.get("entrances"):
-            return _of_entrances(record, of_one, around)
+            return _of_track(record, of_one, around)
         return _of_gap(record, of_one, around)
 
     with ThreadPoolExecutor(workers) as pool:
@@ -99,21 +99,28 @@ def _of_oneway(record, of_sign, around, plate_below) -> list:
     return sorted(out, key=lambda i: (i["sign"] not in PLATES, not i.get("below"), i["sign"] is None))
 
 
-def _of_entrances(record, of_sign, around) -> list:
-    """Of every entrance one image: of a sign that was detected there, else one that looks in."""
-    out = []
-    for k, door in enumerate(record["entrances"][:ENTRANCES]):
+def _of_track(record, of_sign, around) -> list:
+    """Of every entrance one image: of a sign that was detected there, else one that looks in. And one
+    of a sign further in."""
+
+    def of_signs_at(entrance):
         for sign in _signs(record):
-            images = of_sign.get(sign["id"]) or [] if sign["entrance"] == k else []
+            images = of_sign.get(sign["id"]) or [] if sign["entrance"] == entrance else []
             image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
             if image:
-                out.append(_entry(image, "entrance", sign["number"]) | {"entrance": k})
-                break
-        else:
-            lon, lat = door["lon"], door["lat"]
-            image = best(around(lon, lat), lon, lat, [door["into"]], within=40, detected=False)
-            if image:
-                out.append(_entry(image, "entrance") | {"entrance": k})
+                return image, sign["number"]
+        return None, None
+
+    out = []
+    for k, door in enumerate(record["entrances"][:ENTRANCES]):
+        image, sign = of_signs_at(k)
+        lon, lat = door["lon"], door["lat"]
+        image = image or best(around(lon, lat), lon, lat, [door["into"]], within=40, detected=False)
+        if image:
+            out.append(_entry(image, "entrance", sign) | {"entrance": k})
+    image, sign = of_signs_at(None)
+    if image:
+        out.append(_entry(image, "way", sign))
     # The newest first, and before those the ones with a sign.
     out.sort(key=lambda i: i["date"], reverse=True)
     return sorted(out, key=lambda i: i["sign"] is None)[:SHOWN]

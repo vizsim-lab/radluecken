@@ -90,14 +90,14 @@ Hier führen Radrouten über Feld- und Waldwege, die in OSM für alle Fahrzeuge 
 (260), oder „Radverkehr frei“ steht darunter. Meist genügt ein Blick auf das Schild. Nicht jeder Weg ist frei: Auch \
 „Kein Fehler“ ist ein gutes Ergebnis.
 
-**So entstehen die Aufgaben:** Ein Skript vergleicht die Radrouten in OSM mit den Tags der Wege. Aufgaben gibt es nur, \
-wo Mapillary Bilder von einer Einfahrt oder vom Weg selbst hat. Zuerst kommen die Stellen, an denen Mapillary ein \
-passendes Schild erkannt hat.
+**So entstehen die Aufgaben:** Ein Skript vergleicht die Radrouten in OSM mit den Tags der Wege. Eine Aufgabe wird \
+daraus nur, wo das Schild bekannt ist: weil Mapillary es erkannt hat oder weil es schon in OSM steht. Zuerst kommen \
+Schilder, die Fahrräder durchlassen.
 
 **Wichtig:** Dass eine Radroute über einen Weg führt, ist nur ein Hinweis, kein Beleg. Bitte trage nur ein, was auf \
 Bildern zu sehen oder dir vor Ort bekannt ist. Lässt es sich nicht erkennen, überspringe die Aufgabe, statt zu raten.
 
-Schilder und Bildabdeckung: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](https://data.vizsim.de/).
+Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](https://data.vizsim.de/).
 """,
         difficulty="easy",
         comment="Feldweg an Radroute: Sperre für Fahrräder geprüft",

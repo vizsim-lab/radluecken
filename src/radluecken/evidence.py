@@ -57,8 +57,10 @@ OPENS = frozenset({"237", "240", "241", "1022-10", "251", "260"})
 REACH_M = 25.0
 ANSWER_REACH_M = 15.0  # closer, so that it is about this way and not about the next
 ENTRANCE_REACH_M = 17.0  # from where the sign should stand to where it does, but not across the road
+BESIDE_TRACK_M = 8.0  # further in than that a sign has to stand right beside the way
 SEEN_WITHIN_YEARS = 3
 ANSWER_WITHIN_YEARS = 6
+ON_TRACKS_WITHIN_YEARS = 10  # there the signs hardly change, and few people come by with a camera
 
 
 # --- Traffic signs ----------------------------------------------------------
@@ -94,7 +96,7 @@ def _http_date(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")
 
 
-def read_signs(folder: str | Path, today: date):
+def read_signs(folder: str | Path, today: date, years: int | None = None):
     """The signs of NUMBER seen lately, as (metric points, degrees, numbers, last seen, feature ids)."""
 
     def since(years):
@@ -104,7 +106,7 @@ def read_signs(folder: str | Path, today: date):
     files = sorted(Path(folder).glob("mapillary_traffic-signs_*_latest.parquet"))
     if not files:
         raise FileNotFoundError(f"no mapillary_traffic-signs_*_latest.parquet in {folder} (radluecken fetch --signs)")
-    oldest = {value: since(SEEN_WITHIN_YEARS if value in SIGNS else ANSWER_WITHIN_YEARS) for value in NUMBER}
+    oldest = {value: since(years or (SEEN_WITHIN_YEARS if value in SIGNS else ANSWER_WITHIN_YEARS)) for value in NUMBER}
     for file in files:
         t = pq.read_table(
             file, columns=["id", "value", "last_seen_at", "geometry"], filters=[("value", "in", list(NUMBER))]
@@ -171,19 +173,24 @@ def add_signs(records, signs) -> int:
     return sum(bool(r["signs"]) for r in records)
 
 
-def add_signs_at_entrances(records, signs) -> int:
-    """The same for farm tracks, by entrance: into "signs" those that let bicycles in, into "look_at"
-    those that do not, unless a plate below them says otherwise. Returns how many have any."""
+def add_signs_to_tracks(records, signs) -> int:
+    """The same for farm tracks: into "signs" those that let bicycles in, into "look_at" those that do
+    not, unless a plate below them says otherwise. Each with the entrance it stands at, None when it
+    stands beside the way further in. Returns how many have any."""
     points, lonlat, numbers, seen, ids = signs
-    doors = [(n, k, door) for n, r in enumerate(records) for k, door in enumerate(r["entrances"])]
     transform = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform
+    tree, known, close = shapely.STRtree(points), OPENS | set(ANSWERS.values()), []
+    doors = [(n, k, door) for n, r in enumerate(records) for k, door in enumerate(r["entrances"])]
     places = shapely.points(*transform(*np.array([(door["lon"], door["lat"]) for *_, door in doors]).T))
-    i, j = shapely.STRtree(points).query(places, predicate="dwithin", distance=ENTRANCE_REACH_M)
+    ways = [shapely.transform(shape(r["geometry"]), transform, interleaved=False) for r in records]
+    for of, reach, shapes in ((doors, ENTRANCE_REACH_M, places), (None, BESIDE_TRACK_M, np.array(ways))):
+        i, j = tree.query(shapes, predicate="dwithin", distance=reach)
+        for metres, a, b in sorted(zip(shapely.distance(shapes[i], points[j]).tolist(), i.tolist(), j.tolist())):
+            close.append((*(of[a][:2] if of else (a, None)), metres, b))
     for r in records:
         r["signs"], r["look_at"] = [], []
-    known, taken = OPENS | set(ANSWERS.values()), set()
-    for metres, a, b in sorted(zip(shapely.distance(places[i], points[j]).tolist(), i.tolist(), j.tolist())):
-        n, k, _ = doors[a]
+    taken = set()
+    for n, k, metres, b in close:
         number = str(numbers[b])
         # Of each number the nearest one, and each sign only where it is nearest.
         if number not in known or (n, b) in taken or (n, k, number) in taken:

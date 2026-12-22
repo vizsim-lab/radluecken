@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from records import gap, street
+from records import gap, street, track
 
 from radluecken import classify, instructions, tasks
 from radluecken.campaigns import CAMPAIGNS
@@ -155,6 +155,74 @@ def test_the_text_says_whether_a_plate_was_seen():
     )
     assert "(Hier wurde „Verbot der Einfahrt“ (267) erkannt und darunter noch ein Schild. Ist es" in text
     assert "(Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter." in text
+
+
+def at_track(number, entrance=0, **more):
+    return {"number": number, "metres": 5, "last_seen": "2026-05-01", "id": number, "entrance": entrance} | more
+
+
+def test_text_of_a_farm_track():
+    text = instructions.text(track(covered=1.0, pano=True))
+    assert "Die Radroute [**„Rheinradweg“**](https://www.openstreetmap.org/relation/33) führt hier **520 m**" in text
+    assert "(260) → `motor_vehicle=agricultural` statt `vehicle=agricultural`" in text
+    assert "nur `traffic_sign=DE:250,1026-36` ergänzen\n" in text and "zu Fuß" not in text
+    assert "Radfahrten" not in text and "MOVEBIS" not in text  # no rides are behind this one
+    assert "Mapillary-Bilder in 360°" in text and "engine=fossgis_valhalla_bicycle" in text
+
+
+def test_access_also_closes_a_farm_track_to_people_on_foot():
+    [e] = track()["elements"]
+    forest = track(elements=[e | {"tags": {"highway": "track", "access": "forestry"}}], route=None)
+    text = instructions.text(forest)
+    assert "`motor_vehicle=forestry` statt `access=forestry`" in text and "DE:250,1026-37" in text
+    assert text.count("`access=forestry` durch `vehicle=forestry` ersetzen, denn zu Fuß darf man durch") == 2
+    assert "fossgis_valhalla_bicycle" not in text  # a ring has no ends
+
+
+@pytest.mark.parametrize(
+    ("relations", "words"),
+    [
+        ([[1, None]], "[**Eine Radroute**](https://www.openstreetmap.org/relation/1) führt hier"),
+        ([[1, "A"], [2, None], [3, "B"]], "Die Radrouten [**„A“**]"),
+        ([[1, "A"], [2, "B"], [3, "C"], [4, "D"], [5, "E"]], "/relation/3) und 2 weitere führen hier"),
+    ],
+)
+def test_the_routes_of_a_farm_track_are_named(relations, words):
+    assert words in instructions.text(track(relations=relations))
+
+
+def test_the_images_of_a_farm_track_say_what_they_show():
+    images = [seen("1", "entrance", "250", entrance=0), seen("2", "way", "260"), seen("3", "entrance", entrance=1)]
+    record = track(images=images, look_at=[at_track("250")], signs=[at_track("260", None), at_track("1022-10")])
+    text = instructions.text(record)
+    assert "[**Mapillary-Bild von der Einfahrt im Osten**](https://www.mapillary.com/app/?pKey=1&" in text
+    assert "(250) erkannt. Hängt „Radverkehr frei“ darunter? Aufgenommen am **12.09.2026**" in text
+    assert "[**Mapillary-Bild vom Schild am Weg**](https://www.mapillary.com/app/?pKey=2&" in text
+    assert "Einfahrt im Südwesten" in text and "Steht dort ein Schild?" in text
+    # Only what no image shows is named once more.
+    [also] = [line for line in text.splitlines() if "Außerdem hat Mapillary hier erkannt" in line]
+    assert "1022-10" in also and "DE:250" not in also and "DE:260" not in also
+
+
+def test_the_sign_decides_about_a_farm_track():
+    [e] = track()["elements"]
+    signed = track(elements=[e | {"tags": e["tags"] | {"traffic_sign": "DE:260,1026-36"}}])
+    opens, closes = track(signs=[at_track("260")], look_at=[]), track(signs=[], look_at=[at_track("250")])
+    assert [tasks.priority(r) for r in (signed, opens, closes)] == ["high", "high", "medium"]
+    assert not any(tasks.unsigned(r) for r in (signed, opens, closes))
+    assert tasks.unsigned(track(signs=[], look_at=[], images=[seen("1", "entrance", entrance=0)]))
+    assert not tasks.unsigned(gap()) and not tasks.answered(opens)
+    assert "Das Schild steht schon in OSM und lässt Fahrräder durch." in instructions.text(signed)
+    assert "laut `traffic_sign` für Räder frei" in instructions.text(signed)
+
+
+def test_the_task_of_a_farm_track():
+    record = track(signs=[at_track("260")], look_at=[at_track("250"), at_track("250", 1)], covered=0.4, pano=False)
+    task = tasks.feature(record)
+    assert tasks.check([task]) == []
+    p = task["properties"]
+    assert (p["signs"], p["covered"], p["length_m"], p["cycle_route"]) == ("260,250", "regular", 515, "Rheinradweg")
+    assert "rides" not in p
 
 
 def test_each_campaign_has_its_own_hashtag():

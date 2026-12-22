@@ -187,13 +187,13 @@ def tasks_(args):
         n = evidence.add_coverage(of_tracks, paths.COVERAGE)
         print(f"Mapillary covers {n} of {len(of_tracks)} farm tracks or a road they begin at")
     if any(paths.SIGNS.glob("*.parquet")):
-        signs = evidence.read_signs(paths.SIGNS, date.fromisoformat(records[0]["as_of"]))
+        today = date.fromisoformat(records[0]["as_of"])
         if others:
-            n = evidence.add_signs(others, signs)
+            n = evidence.add_signs(others, evidence.read_signs(paths.SIGNS, today))
             print(f"traffic signs for bicycles at {n} of {len(others)} findings")
         if of_tracks:
-            n = evidence.add_signs_at_entrances(of_tracks, signs)
-            print(f"a traffic sign at an entrance of {n} of {len(of_tracks)} farm tracks")
+            signs = evidence.read_signs(paths.SIGNS, today, evidence.ON_TRACKS_WITHIN_YEARS)
+            print(f"a sign that decides at {evidence.add_signs_to_tracks(of_tracks, signs)} of them")
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
         try:
@@ -206,7 +206,7 @@ def tasks_(args):
     )
     for campaign in dict.fromkeys(r["campaign"] for r in records):
         wanted = [r for r in records if r["campaign"] == campaign]
-        features = [tasks.feature(r) for r in wanted if not tasks.answered(r) and not tasks.unseen(r)]
+        features = [tasks.feature(r) for r in wanted if not tasks.answered(r) and not tasks.unsigned(r)]
         errors = tasks.check(features)
         if errors:
             raise RuntimeError("\n".join(errors[:20]))
@@ -214,7 +214,7 @@ def tasks_(args):
         tasks.write(features, file)
         print(f"{file}: {_summary(features)}")
         if len(features) < len(wanted):
-            why = "no image" if campaign == "farm_tracks" else "“no entry” without a plate for bicycles"
+            why = "no sign known" if campaign == "farm_tracks" else "“no entry” without a plate for bicycles"
             print(f"  no task for {len(wanted) - len(features)} more: {why}")
     return 0
 

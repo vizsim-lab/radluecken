@@ -205,11 +205,14 @@ def _of_farm_track(record) -> str:
     plate = f",{PLATE[value]}" if value in PLATE else ""
     on_foot = f" und `{key}={value}` durch `vehicle={value}` ersetzen, denn zu Fuß darf man durch"
     more = "" if key == "vehicle" else on_foot
+    look = "Ein Blick auf das Schild klärt es."
+    if any(classify.sign_says(e["tags"]) for e in record["elements"]):
+        look = "Das Schild steht schon in OSM und lässt Fahrräder durch. Dann stimmt die Sperre nicht."
     return f"""\
 ### 🚧 Aufgabe: {TITLE[classify.ACCESS]}
 
 {_route_names(record)} hier **{metres(record["length"])}** über einen Weg, der in OSM für alle Fahrzeuge gesperrt \
-ist, also auch für Fahrräder. Beides passt nicht zusammen. Meist klärt es ein Blick auf das Schild an der Einfahrt.
+ist, also auch für Fahrräder. Beides passt nicht zusammen. {look}
 
 **So steht es in OSM:**
 
@@ -272,20 +275,19 @@ def _entrance_images(record) -> str:
     highlight = "".join(f"&trafficSign[]={value}" for value in SIGNS | ANSWERS)
     lines, shown = [], set()
     for image in record.get("images") or []:
-        sign = image["sign"]
-        shown.add((image["entrance"], sign))
+        sign, entrance = image["sign"], image.get("entrance")
+        shown.add((entrance, sign))
         shows = AT_ENTRANCE.get(sign, CYCLEWAY_AT_ENTRANCE.format(sign=sign)) if sign else VIEW_IN
+        where = "vom Schild am Weg" if entrance is None else f"von der Einfahrt im {_side(record, entrance)}"
         lines.append(
-            f"- 📷 [**Mapillary-Bild von der Einfahrt im {_side(record, image['entrance'])}**]"
+            f"- 📷 [**Mapillary-Bild {where}**]"
             f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
             f"({shows} Aufgenommen am **{_date(image['date'])}**.)"
         )
-    found = "Außerdem hat Mapillary an einer Einfahrt erkannt" if lines else "Mapillary hat an einer Einfahrt erkannt"
+    found = "Außerdem hat Mapillary hier erkannt" if lines else "Mapillary hat hier erkannt"
     if not lines:
         url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
-        look = "Von den Einfahrten selbst gibt es kein passendes Bild. Schau, ob du eines aus der Nähe findest."
-        look = look if looked_without_result(record) else "Aufnahmen und erkannte Schilder hier."
-        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n({look})")
+        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
     others = [
         f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})"
         for s in (record.get("signs") or []) + (record.get("look_at") or [])

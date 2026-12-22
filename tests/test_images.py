@@ -5,7 +5,7 @@ import math
 
 import mapbox_vector_tile
 import pytest
-from records import gap, street
+from records import gap, street, track
 
 from radluecken import images
 
@@ -184,6 +184,46 @@ def test_a_gap_shows_the_sign_beside_it():
     assert (found["id"], found["sign"], found["where"]) == ("with the sign", "239", "spot")
     [found] = images._of_gap(record, {}, lambda lon, lat: [image("of the spot", 0, -9)])
     assert (found["id"], found["sign"]) == ("of the spot", None)
+
+
+def farm_track(**changes):
+    """From the origin 200 m to the north, with an entrance at both ends."""
+    south, north = at(0, 10), at(0, 190)
+    doors = [{"lon": south[0], "lat": south[1], "into": 0}, {"lon": north[0], "lat": north[1], "into": 180}]
+    return track(entrances=doors, **changes)
+
+
+def test_one_image_of_each_entrance_and_one_of_a_sign_further_in():
+    record = farm_track(
+        signs=[sign("260", "inside", 3, 100) | {"entrance": None}],
+        look_at=[sign("250", "north", 3, 188) | {"entrance": 1}],
+    )
+    of_sign = {"north": [image("no vehicles", 0, 200, 180, captured=5 * YEAR)], "inside": [image("no cars", 0, 90)]}
+    asked = []
+
+    def around(lon, lat):
+        asked.append((lon, lat))
+        return [image("looks in", 0, 1), image("looks out", 0, 20, 180), image("drives past", 0, 0, 90)]
+
+    found = images._of_track(record, of_sign, around)
+    assert asked == [tuple(at(0, 10))]  # where a sign was detected, its image is enough
+    assert [(i["id"], i["sign"], i["where"], i.get("entrance")) for i in found] == [
+        ("no cars", "260", "way", None),
+        ("no vehicles", "250", "entrance", 1),
+        ("looks in", None, "entrance", 0),
+    ]
+
+
+def test_images_of_a_farm_track_come_from_mapillary(monkeypatch):
+    monkeypatch.setattr(images.Mapillary, "around", nothing_from)
+    monkeypatch.setattr(images.Mapillary, "of_signs", lambda self, ids: {"s": [image("a", 0, 0)]} if ids else {})
+    records = [farm_track(signs=[sign("260", "s", 3, 12) | {"entrance": 0}], look_at=[]), farm_track()]
+    assert images.add_images(records, "MLY|1|a", workers=1) == 1
+    assert [[i["id"] for i in r["images"]] for r in records] == [["a"], []]
+
+
+def nothing_from(self, lon, lat):
+    return []
 
 
 class Session:

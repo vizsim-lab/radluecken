@@ -63,25 +63,21 @@ def _of_oneway(record) -> str:
 
 
 def _of_farm_track(record) -> str:
-    """By the sign at the entrance. Where Mapillary has read one, it lets bicycles in at two out of three
-    farm tracks with access=*, but only at one out of three with vehicle=*."""
-    if record.get("signs") or any(classify.sign_says(e["tags"]) for e in record["elements"]):
-        return "high"  # it lets bicycles in, so the tags are wrong
-    if record.get("look_at"):
-        return "medium"  # "no vehicles", but a plate for bicycles may hang below it
-    if not record.get("images"):
-        return "low"  # somewhere along the way there are images, just not of an entrance
-    return "low" if "vehicle" in record["elements"][0]["tags"] else "medium"
+    """High where the sign lets bicycles in, so the tags are wrong. Else it closes the way, but a plate for
+    bicycles may hang below it."""
+    return "high" if record.get("signs") or _signed(record) else "medium"
 
 
-def unseen(record) -> bool:
-    """Whether nobody can answer the question of a farm track from home: there is neither an image of an
-    entrance nor one of the way itself. That is most of them, and no task then."""
-    if record["campaign"] != "farm_tracks" or record.get("images") or record.get("covered"):
-        return False
-    if "images" in record:
-        return True
-    return not (record.get("signs") or record.get("look_at") or any(d.get("covered") for d in record["entrances"]))
+def _signed(record) -> bool:
+    """Whether traffic_sign=* on one of the ways says that bicycles may ride there."""
+    return any(classify.sign_says(e["tags"]) for e in record["elements"])
+
+
+def unsigned(record) -> bool:
+    """Whether nothing is known about the sign at a farm track, neither from Mapillary nor in OSM. No task
+    then: there may be images all the same, but hardly any of them shows a sign (one of 48 looked at)."""
+    known = record.get("signs") or record.get("look_at") or _signed(record)
+    return record["campaign"] == "farm_tracks" and not known
 
 
 def _no_entry_for_all(image) -> bool:
