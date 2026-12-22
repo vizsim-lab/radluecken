@@ -1,6 +1,6 @@
 # Search all of Germany and put the task files on the branch "results".
 #
-# By hand: Actions > Search Germany > Run workflow. Takes about 40 minutes.
+# By hand: Actions > Search Germany > Run workflow. Takes about half an hour.
 #
 #   prepare   rides (converted once, then cached), OSM from Geofabrik or its mirror, traffic signs
 #   search    166 boxes in eight shares; a failed share can be run again on its own

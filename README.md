@@ -9,6 +9,8 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no` or `yes`, by the signs |
 
+The run of 22 December 2026 (OSM of the day before) tested 3 million points on ridden paths and left **538 gaps**: 280 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. Plus **837 oneway streets**.
+
 ## How a gap is found
 
 1. **Paths.** The segments are put together again to paths people rode, at every node along the strongest flow.
@@ -22,7 +24,7 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 
 ## Run it on GitHub
 
-1. **Search:** Actions → *Search Germany* → Run workflow. After about 40 minutes the task files on the branch [`results`](../../tree/results) are new.
+1. **Search:** Actions → *Search Germany* → Run workflow (about 90 minutes of runner time). After about half an hour the task files on the branch [`results`](../../tree/results) are new.
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work) and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
 
