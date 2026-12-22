@@ -29,6 +29,8 @@ SIGNS = {
 }
 # For a oneway street only the two signs that open it against the direction count.
 ONEWAY_SIGNS = frozenset({"1022-10", "1000-33"})
+# These say nothing about the street, but a cycleway beside it may lead against the direction.
+CYCLEWAY_SIGNS = frozenset({"237", "240", "241"})
 # Signs that answer the question of a task either way. They are no clue that bicycles may pass, but
 # an image that shows them is worth more than any other (images.py).
 ANSWERS = {
@@ -108,7 +110,8 @@ def read_signs(folder: str | Path, today: date):
 
 def add_signs(records, signs) -> int:
     """Put the signs close to each finding into the record: into "signs" the nearest of every number
-    that says bicycles may ride here, into "look_at" those that answer the question either way.
+    that says bicycles may ride here, into "look_at" those that answer the question either way, and
+    into "cycleway_signs" the numbers of cycleways where a oneway street ends.
     Returns how many findings have the first kind.
     """
     points, lonlat, numbers, seen, ids = signs
@@ -128,7 +131,9 @@ def add_signs(records, signs) -> int:
         oneway = record["campaign"] == "oneways"
         clues = ONEWAY_SIGNS if oneway else good
         answers = set((ONEWAY_ANSWERS if oneway else ANSWERS).values())
-        nearest, look_at = {}, []
+        nearest, look_at, cycleway = {}, [], set()
+        ends = shapely.multipoints([g[:2] for g in record["gates"]["out"]]) if record.get("gates") else None
+        ends = shapely.transform(ends, transform, interleaved=False) if ends else None
         for metres, b in sorted(found.get(a, [])):
             sign = {
                 "number": str(numbers[b]),
@@ -142,7 +147,12 @@ def add_signs(records, signs) -> int:
                 nearest[numbers[b]] = sign
             elif oneway and numbers[b] in clues | answers:
                 look_at.append(sign)  # which one hangs at the right end is for images.py to find out
+            elif oneway and numbers[b] in CYCLEWAY_SIGNS:
+                if ends and shapely.distance(ends, points[b]) <= ANSWER_REACH_M:
+                    cycleway.add(sign["number"])
             elif numbers[b] in answers and metres <= ANSWER_REACH_M:
                 look_at.append(sign)
         record["signs"], record["look_at"] = list(nearest.values()), look_at
+        if oneway:
+            record["cycleway_signs"] = sorted(cycleway)
     return sum(bool(r["signs"]) for r in records)

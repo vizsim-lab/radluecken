@@ -50,6 +50,8 @@ def _of_oneway(record) -> str:
         return "high"  # there is a plate, though not every one is for bicycles
     if record.get("signs"):  # one for bicycles close by, maybe about another street
         return "medium" if any(_no_entry_for_all(i) for i in images) else "high"
+    if record.get("cycleway_signs"):
+        return "medium"  # perhaps a cycleway leads against the direction
     if plates:
         return "low"  # a sign without one, but the image is old or shows the wrong end
     if record.get("routes"):
@@ -64,8 +66,9 @@ def _no_entry_for_all(image) -> bool:
 
 def answered(record) -> bool:
     """Whether the signs already say that OSM is right: "no entry" at the end of a oneway street with
-    nothing below it, on images that are not too old, and no plate for bicycles close by. No task then."""
-    if record["campaign"] != "oneways" or record.get("signs"):
+    nothing below it, on images that are not too old, no plate for bicycles close by and no cycleway
+    that could lead against the direction. No task then."""
+    if record["campaign"] != "oneways" or record.get("signs") or record.get("cycleway_signs"):
         return False
     images = record.get("images") or []
     since = f"{int(record['as_of'][:4]) - ANSWERED_YEARS}{record['as_of'][4:]}"

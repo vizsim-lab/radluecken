@@ -142,6 +142,9 @@ def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
     assert not tasks.answered(street(images=[of_the_other_end]))  # there the plate is missing now and then
     assert not tasks.answered(street(images=[bare | {"date": "2023-12-18"}]))  # may have been opened since
     assert not tasks.answered(street(images=[bare], **close_by))
+    cycleway = street(images=[bare], cycleway_signs=["241"])
+    assert not tasks.answered(cycleway) and tasks.priority(cycleway) == "medium"
+    assert "ein Radweg-Schild (241). Führt ein Radweg gegen die Einbahnrichtung" in instructions.text(cycleway)
     assert not tasks.answered(street(images=[])) and not tasks.answered(street())
     assert not tasks.answered(gap(images=[seen("1", "spot", "239")]))
 

@@ -41,7 +41,7 @@ High priority goes to spots with a clue that bicycles may pass: a signed cycle r
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to images instead of the Mapillary map: the newest one on which a sign close by was detected that decides the question, else one that looks at the spot. For a oneway street that is one of each end, because there hang the signs: "no entry" (267) where one drives out, the oneway sign (220) where one drives in, both seen from their front. `samples.jpg` on the branch `results` shows some of the choice.
 
-The images also sort out oneway streets. Mapillary seldom reads the plate below a sign, but it nearly always marks that there is one. So up to three images of a sign vote on it: "no entry" with nothing below it means that OSM is right, and there is no task (`tasks.answered`). In a sample read by eye none of 62 signs without a mark had a plate for bicycles, and all 16 that had one were marked. `signs.jpg` shows both groups close up.
+The images also sort out oneway streets. Mapillary seldom reads the plate below a sign, but it nearly always marks that there is one. So up to three images of a sign vote on it: "no entry" with nothing below it means that OSM is right, and there is no task (`tasks.answered`), unless the image is older than three years or a sign for a cycleway stands close by. Read by eye, none of the 165 signs without a plate had one for bicycles after all. `signs.jpg` shows both groups close up.
 
  Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 

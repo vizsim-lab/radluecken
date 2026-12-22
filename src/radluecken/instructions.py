@@ -79,7 +79,8 @@ Zu klären ist, was auf den Schildern steht:
 
 - „Radverkehr frei“ (1022-10) unter „Verbot der Einfahrt“ (267) am Ende der Straße → `oneway:bicycle=no`
 - „Radverkehr im Gegenverkehr“ (1000-33) unter dem Einbahnstraßen-Schild (220) am Anfang → `oneway:bicycle=no`
-- 267 oder 220 ist gut zu sehen, aber ohne Zusatzschild → „Kein Fehler“ (Not an Issue). \
+- ein Radweg (237, 240 oder 241) führt daneben gegen die Einbahnrichtung → fehlt er in OSM, trage ihn ein
+- 267 ist gut zu sehen, aber ohne Zusatzschild → „Kein Fehler“ (Not an Issue). \
 `oneway:bicycle=yes` ist dann nicht nötig.""",
 }
 
@@ -275,6 +276,10 @@ WITHOUT_PLATE = {
     "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter. "
     "Es kommt also auf das andere Ende der Straße an.",
 }
+BESIDE_CYCLEWAY = (
+    "Hier wurde „Verbot der Einfahrt“ (267) erkannt, ohne Schild darunter, in der Nähe aber ein Radweg-Schild "
+    "({signs}). Führt ein Radweg gegen die Einbahnrichtung, der in OSM fehlt?"
+)
 for texts in (SHOWS, WITH_PLATE, WITHOUT_PLATE):
     texts["220-20"] = texts["220-10"]
 VIEW = {
@@ -293,6 +298,8 @@ def _image_line(record) -> str:
         url = f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}"
         sign, texts = image["sign"], {True: WITH_PLATE, False: WITHOUT_PLATE}.get(image.get("below"), SHOWS)
         shows = texts.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
+        if sign == "267" and texts is WITHOUT_PLATE and record.get("cycleway_signs"):
+            shows = BESIDE_CYCLEWAY.format(signs=", ".join(record["cycleway_signs"]))
         taken = f"Aufgenommen am **{_date(image['date'])}**."
         lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({url}){BR}\n({shows} {taken})")
     if not lines:
