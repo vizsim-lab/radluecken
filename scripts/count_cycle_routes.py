@@ -17,6 +17,7 @@ import argparse
 import gzip
 import json
 import random
+import re
 import subprocess
 from array import array
 from collections import Counter, defaultdict
@@ -44,6 +45,7 @@ PARALLEL = np.cos(np.radians(25))
 MISSING_SHARE = 0.3  # of a road without a cycleway where it should be
 MIN_MISSING_M = 50.0  # shorter ones are mostly junctions
 SIGN_REACH_M = 25.0
+ALLOW = {"237", "240", "241", "1022-10", "251", "260"}  # 251 and 260 are for motor vehicles only
 
 KEEP = frozenset(k for k in rules.KEYS if not k.startswith("_")) | frozenset(
     "name ref footway crossing service construction foot motor_vehicle traffic_sign note fixme description "
@@ -144,7 +146,7 @@ def read_routes(path: Path):
 def cut(osm: regions.Osm, work: Path) -> dict[str, Path]:
     """Small files with the coordinates on the ways, so that nothing has to look up nodes."""
     work.mkdir(parents=True, exist_ok=True)
-    files = {name: work / f"{name}.osm.pbf" for name in ("located", "routes", "claims", "cycleways", "paths")}
+    files = {name: work / f"{name}.osm.pbf" for name in ("located", "routes", "claims", "cycleways", "paths", "lanes")}
     form = ("--overwrite", "-f", "pbf,locations_on_ways=true", "-o")
     _osmium("add-locations-to-ways", *form, files["located"], osm.file)
     source = files["located"]
@@ -153,7 +155,9 @@ def cut(osm: regions.Osm, work: Path) -> dict[str, Path]:
     _osmium("tags-filter", "-R", *form, files["claims"], source, *claims)
     allowed = "w/bicycle=designated,yes,official,permissive"
     _osmium("tags-filter", "-R", *form, files["cycleways"], source, "w/highway=cycleway", allowed)
-    _osmium("tags-filter", "-R", *form, files["paths"], source, "w/highway=cycleway,path,footway,track")
+    _osmium("tags-filter", "-R", *form, files["paths"], source, "w/highway=cycleway,path,footway")
+    lanes = "w/highway=track,service,residential,unclassified,living_street"
+    _osmium("tags-filter", "-R", *form, files["lanes"], source, lanes)
     return files
 
 
@@ -201,6 +205,11 @@ def claimed(tags) -> str:
 
 def compulsory(tags) -> bool:
     return any(tags.get(k) == "use_sidepath" for k in DUTY)
+
+
+def blue_sign(tags) -> bool:
+    """Whether traffic_sign=* has one of the blue signs that make a cycleway compulsory."""
+    return bool(re.search(r"(?<![\d.\-\[])(237|240|241)(-\d+)?(?![\d\]])", tags.get("traffic_sign") or ""))
 
 
 def osmose(tags) -> bool:
@@ -342,21 +351,25 @@ def closed_kind(ways: Ways, spot, reason: int, as_of) -> tuple[str, bool]:
     return name, True
 
 
-def path_kind(sides: str, oneway: bool, l30, r30, l60, r60, lx, rx) -> str:
-    """What is wrong where a cycleway is missing beside a road."""
+def path_kind(sides: str, oneway: bool, l30, r30, l60, r60, lx, rx, ll, rl) -> str:
+    """What is wrong where a cycleway is missing beside a road: from the shares of the road with a
+    cycleway within 30 m and 60 m, a path without bicycle=* and a lane, each on the left and right."""
     if not oneway:
         if "L" in sides and "R" in sides and max(l30, r30) >= 0.7:
             return "one side only"
         if sides in ("L", "R") and max(l30, r30) >= 0.7:
             return "other side"
-    far = {"L": l60, "R": r60}
-    shut = {"L": lx, "R": rx}
-    look = [s for s in sides if s != "X"] or ["L", "R"]
-    if max(far[s] for s in look) >= 0.7:
+    look = [k for k, side in enumerate("LR") if side in sides] or [0, 1]
+    if max((l60, r60)[k] for k in look) >= 0.7:
         return "further away"
-    if max(shut[s] for s in look) >= 0.6:
+    if max((lx, rx)[k] for k in look) >= 0.6:
         return "path without bicycle=*"
+    if max((ll, rl)[k] for k in look) >= 0.6:
+        return "lane beside it"  # a farm track or side street takes the bicycles
     return "nothing there"
+
+
+NO_PATH_TASKS = ("one side only", "other side", "path without bicycle=*", "nothing there")
 
 
 # --- The count --------------------------------------------------------------
@@ -429,7 +442,16 @@ def main(argv=None) -> None:
     outside = 0
     for spot in group(members, whole, lambda i: closed[i][0]):
         kind, task = closed_kind(members, spot, closed[spot[0]][0], as_of)
-        r = record(members, spot, "closed", kind, task=task, osmose=any(osmose(members.tags[i]) for i in spot))
+        says = [classify.sign_says(members.tags[i]) for i in spot]
+        r = record(
+            members,
+            spot,
+            "closed",
+            kind,
+            task=task,
+            osmose=any(osmose(members.tags[i]) for i in spot),
+            sign_on_way=True if True in says else False if False in says else None,
+        )
         outside += r is None
         spots += [r] if r else []
     streets = ("residential", "living_street", "unclassified", "tertiary", "pedestrian")
@@ -472,20 +494,26 @@ def main(argv=None) -> None:
     around = shapely.STRtree(roads.lines[of])
     shut = read_ways(files["paths"], lambda t, _: not is_cycleway(t), cells_around(roads.lines[of]))
     shut = pick(shut, around.query(shut.lines, predicate="dwithin", distance=40.0)[0])
+    lanes = read_ways(files["lanes"], lambda t, _: rules.OPEN in rules.verdict(t), cells_around(roads.lines[of]))
+    lanes = pick(lanes, around.query(lanes.lines, predicate="dwithin", distance=40.0)[0])
     _, l60, r60, _ = beside.shares(roads, of, reach=60.0)
     _, lx, rx, _ = Beside(shut).shares(roads, of)
+    _, ll, rl, _ = Beside(lanes).shares(roads, of)
     place = {i: k for k, i in enumerate(of)}
     for g in lost:
         k, w = [place[i] for i in g], n[g] / n[g].sum()
-        shares = [float((v * w).sum()) for v in (left[g], right[g], l60[k], r60[k], lx[k], rx[k])]
+        shares = [float((v * w).sum()) for v in (left[g], right[g], l60[k], r60[k], lx[k], rx[k], ll[k], rl[k])]
         oneway = all(roads.tags[i].get("oneway") in ("yes", "-1", "1", "true") for i in g)
         kind = path_kind("".join(sorted({s for i in g for s in sides[i]})), oneway, *shares)
+        longest = roads.tags[max(g, key=lambda i: roads.length[i])]
+        if longest.get("junction") in ("roundabout", "circular") or longest["highway"].endswith("_link"):
+            kind = "roundabout or ramp"
         r = record(
             roads,
             g,
             "no_path",
             kind,
-            task=kind != "further away",
+            task=kind in NO_PATH_TASKS,
             missing=round(float((missing[g] * roads.length[g]).sum())),
             sides="".join(sorted({s for i in g for s in sides[i]})),
             on_route=bool(on_route[g].any()),
@@ -500,6 +528,14 @@ def main(argv=None) -> None:
         for road, way, is_left in part.T.tolist():
             if on_route[road] and (sides[road] == "X" or ("L" if is_left else "R") in sides[road]):
                 along[road].add(int(cycleways.ref[way]))
+    row = {int(ref): i for i, ref in enumerate(cycleways.ref)}
+
+    def with_blue_sign(spot) -> float:
+        """Share of the cycleways beside a spot, by length, that carry a blue sign in OSM."""
+        ways = sorted({row[ref] for i in spot for ref in along[i]})
+        total = sum(cycleways.length[k] for k in ways)
+        return float(sum(cycleways.length[k] for k in ways if blue_sign(cycleways.tags[k])) / max(total, 1e-6))
+
     beside_route, both = [], 0
     for i in np.flatnonzero(on_route & (missing <= MISSING_SHARE)).tolist():
         mine = {r for r, _ in on[int(roads.ref[i])]}
@@ -521,6 +557,8 @@ def main(argv=None) -> None:
                 kind,
                 task=strict,
                 two_sided=bool((left[g] * w).sum() >= 0.7 and (right[g] * w).sum() >= 0.7),
+                blue=round(with_blue_sign(g), 2),
+                junction=roads.tags[longest].get("junction"),
             )
             outside += r is None
             spots += [r] if r else []
@@ -530,14 +568,13 @@ def main(argv=None) -> None:
     findings.name_places(spots, regions.read_places(osm, args.work))
     if any(args.signs.glob("*.parquet")):
         points, _, numbers, _, _ = evidence.read_signs(args.signs, as_of)
-        yes, no = {"237", "240", "241", "1022-10"}, {"239", "250", "254"}
         shapes = [shapely.union_all(way_lines(members if s["case"] == "closed" else roads, s["refs"])) for s in spots]
         i, j = shapely.STRtree(points).query(shapes, predicate="dwithin", distance=SIGN_REACH_M)
         seen = defaultdict(set)
         for a, b in zip(i.tolist(), j.tolist()):
             seen[a].add(str(numbers[b]))
         for k, s in enumerate(spots):
-            s["signs_yes"], s["signs_no"] = sorted(seen[k] & yes), sorted(seen[k] & no)
+            s["signs"] = sorted(seen[k])
 
     save(spots, summary, osm, args)
 
@@ -583,17 +620,31 @@ def save(spots, summary, osm, args) -> None:
         "km": round(sum(s["metres"] for s in closed) / 1000),
         "reported by Osmose": sum(s["osmose"] for s in closed),
         "in a running campaign": sum(s["known"] for s in closed),
-        "sign for bicycles close by": sum(bool(s.get("signs_yes")) for s in closed),
+        "sign that allows bicycles close by": sum(bool(ALLOW & set(s.get("signs", ()))) for s in closed),
+        "sign on the way allows bicycles": sum(s["sign_on_way"] is True for s in closed),
         "shorter than 30 m": sum(s["metres"] < 30 for s in closed),
         "not reported by Osmose, by kind": dict(Counter(s["kind"] for s in closed if not s["osmose"]).most_common()),
     }
-    summary["no_path, tasks"] = {"spots": len(no_path), "on a route": sum(s["on_route"] for s in no_path)}
+    summary["no_path, tasks"] = {
+        "spots": len(no_path),
+        "on a route": sum(s["on_route"] for s in no_path),
+        "on a route, by kind": dict(Counter(s["kind"] for s in no_path if s["on_route"]).most_common()),
+    }
     strict = [s for s in tasks if s["case"] == "on_road"]
     summary["on_road, compulsory"] = {
         "spots": len(strict),
         "from 50 m": sum(s["metres"] >= 50 for s in strict),
         "cycleway on both sides": sum(s["two_sided"] for s in strict),
+        "from 50 m, no roundabout, one side": sum(
+            s["metres"] >= 50 and not s["two_sided"] and not s["junction"] for s in strict
+        ),
         "networks": dict(Counter(n for s in strict for n in s["networks"]).most_common(8)),
+    }
+    loose = [s for s in spots if s["case"] == "on_road" and s["kind"] != "compulsory" and s["blue"] >= 0.5]
+    summary["on_road, use_sidepath missing but blue sign on the cycleway"] = {
+        "spots": len(loose),
+        "from 50 m": sum(s["metres"] >= 50 for s in loose),
+        "km": round(sum(s["metres"] for s in loose) / 1000),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=1), flush=True)
     (args.out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
