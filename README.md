@@ -7,7 +7,7 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | Campaign | A task is | Typical fix |
 | --- | --- | --- |
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
-| `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no` or `yes`, by the signs |
+| `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no`, if the signs say so |
 
 The run of 22 December 2026 (OSM of the day before) tested 3 million points on ridden paths and left **538 gaps**: 280 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 85 of them are on a signed cycle route. Plus **837 oneway streets**.
 
@@ -30,7 +30,9 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 
 High priority goes to spots with a clue that bicycles may pass: a signed cycle route (`route=bicycle`) runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33.
 
-Optional secret `MAPILLARY_ACCESS_TOKEN`: every task then links to the newest image that shows the spot, instead of the Mapillary map.
+Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to the newest image that shows the spot, instead of the Mapillary map. Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
+
+The changesets of each campaign carry a hashtag of their own (`campaigns.py`): `#missing-bike-link_ridden-routes` and `#missing-oneway-bicycle_ridden-routes`. The challenges are created in the home project of the token's owner and can be moved to another one on the website; later uploads still find them.
 
 ## Run it locally
 
@@ -62,7 +64,7 @@ The upload stops when it would close more than half of the open tasks. The chall
 ## Licences
 
 > [!IMPORTANT]
-> MOVEBIS is **CC BY-NC**, which does not fit the ODbL of OpenStreetMap. So the rides only say *where to look*. A task shows OSM elements, never the line of the rides, and asks mappers to enter only what they see on images or know from being there. Whether this use is fine should be settled with TU Dresden before the challenges go public.
+> MOVEBIS is **CC BY-NC**, which does not fit the ODbL of OpenStreetMap. So the rides only say *where to look*. A task shows OSM elements, never the line of the rides, and asks mappers to enter only what they see on images or know from being there.
 
 Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, Professur für Rechnernetze und Professur für Verkehrsökologie.
 OSM data © OpenStreetMap contributors, ODbL. Sign detections © Mapillary, CC BY-SA 4.0.
@@ -70,7 +72,7 @@ OSM data © OpenStreetMap contributors, ODbL. Sign detections © Mapillary, CC B
 ## What to keep in mind
 
 - Rides were recorded until 2020 and snapped to the OSM network of that time. A way that was never in OSM is not found.
-- People also ride where it is not allowed. "No" is a valid answer, and with the tag in place the spot does not come back.
+- People also ride where it is not allowed. “No” is a valid answer: “Not an Issue” is enough, the task keeps that status in later rounds.
 - `traffic_sign=*` is believed. A wrong sign on a way hides a gap.
 - A oneway street needs its rides on its own way. Main roads are left out, because there rides against the direction are mostly rides on the wrong side.
 

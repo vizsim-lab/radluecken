@@ -20,6 +20,8 @@ PRIORITIES = ("high", "medium", "low")
 
 def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
+    if instructions.looked_without_result(record):
+        return "low"  # only for people who know the place
     if record.get("signs"):
         return "high"  # a sign says bicycles may ride here
     if record["campaign"] == "oneways":

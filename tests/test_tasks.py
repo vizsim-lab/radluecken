@@ -4,6 +4,7 @@ import pytest
 from records import gap, street
 
 from radluecken import classify, instructions, tasks
+from radluecken.campaigns import CAMPAIGNS
 
 
 def test_text_says_what_is_wrong_and_where():
@@ -22,7 +23,8 @@ def test_text_says_what_is_wrong_and_where():
 def test_text_of_a_oneway_street():
     text = instructions.text(street())
     assert "**38 von 100 Radfahrten (38 %)**" in text
-    assert "`oneway:bicycle=no`" in text and "`oneway:bicycle=yes`" in text
+    assert "→ `oneway:bicycle=no`" in text
+    assert "`oneway:bicycle=yes` ist dann nicht nötig" in text and "statt zu raten" in text
 
 
 def test_most_rides_against_the_direction_question_the_direction():
@@ -97,6 +99,18 @@ def test_image_and_signs():
     text = instructions.text(with_image)
     assert "pKey=3201522749994681" in text and "Zeichen 240 erkannt wurde: **12.09.2026**" in text
     assert "Mapillary-Karte öffnen" in instructions.text(gap())  # without a token: the map
+
+
+def test_without_an_image_a_task_is_for_people_who_know_the_place():
+    assert "Nur mit Ortskenntnis" in instructions.text(gap(image=None))
+    assert tasks.priority(gap(image=None)) == "low"
+    assert "Nur mit Ortskenntnis" not in instructions.text(gap())  # nobody asked for an image
+
+
+def test_each_campaign_has_its_own_hashtag():
+    comments = [c.changeset_comment for c in CAMPAIGNS.values()]
+    assert all(c.hashtag in c.changeset_comment and "#maproulette" in c.changeset_comment for c in CAMPAIGNS.values())
+    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 2
 
 
 @pytest.mark.parametrize(

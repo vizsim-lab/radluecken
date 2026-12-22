@@ -42,6 +42,7 @@ def main(argv=None) -> int:
     p = commands.add_parser("tasks", help="write the task files from what was found")
     p.add_argument("--boxes", type=Path, default=paths.OUT / "boxes")
     p.add_argument("--out", type=Path, default=paths.OUT)
+    p.add_argument("--findings", type=Path, help="an earlier findings.json instead of the boxes: new texts and images")
     p.add_argument("--no-images", action="store_true", help="do not ask Mapillary for images even with a token")
     p.set_defaults(run=tasks_)
 
@@ -143,7 +144,11 @@ def tasks_(args):
 
     from radluecken import evidence, search, tasks
 
-    records, about = search.collect(args.boxes)
+    if args.findings:
+        about = json.loads(args.findings.read_text(encoding="utf-8"))
+        records = about.pop("records")
+    else:
+        records, about = search.collect(args.boxes)
     if not records:
         print(f"no findings in {args.boxes} (radluecken run)")
         return 1
@@ -152,7 +157,10 @@ def tasks_(args):
         print(f"traffic signs for bicycles at {n} of {len(records)} findings")
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
-        print(f"images for {evidence.add_images(records, token)} of {len(records)} findings")
+        try:
+            print(f"images for {evidence.add_images(records, token)} of {len(records)} findings")
+        except ValueError as error:  # a token for something else
+            print(f"NO IMAGES: {error}")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "findings.json").write_text(
         json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"

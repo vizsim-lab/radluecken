@@ -109,3 +109,8 @@ def test_without_a_sign_the_box_around_the_spot_is_searched(monkeypatch):
     assert url == "https://graph.mapillary.com/images"
     assert west < 13.3353 < east and south < 52.54103 < north
     assert (east - west) * (north - south) < 0.01  # the limit of the API
+
+
+def test_a_token_for_something_else_is_never_sent():
+    with pytest.raises(ValueError, match="no Mapillary token"):
+        evidence.add_images([gap()], "mrt_test")

@@ -104,7 +104,9 @@ def test_errors_say_what_the_server_says(server):
     with pytest.raises(ApiError, match="use way/1"):
         client.put_tasks(1, [FEATURES[0] | {"id": "w1"}])
     with pytest.raises(ApiError, match="settings/tokens"):
-        Client("wrong", server.base).me()
+        Client("mrt_wrong", server.base).me()
+    with pytest.raises(ValueError, match="no token for API v3"):
+        Client("MLY|1|a", server.base)
 
 
 def test_a_file_that_shrinks_is_suspicious():

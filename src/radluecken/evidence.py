@@ -120,6 +120,8 @@ def add_signs(records, signs) -> int:
 def add_images(records, token: str, workers: int = 8) -> int:
     """Put the best image of each spot into record["image"]: one that shows a detected sign,
     else the newest that looks at the spot. None where there is no image."""
+    if not token.startswith("MLY|"):  # never send a token meant for someone else
+        raise ValueError("MAPILLARY_ACCESS_TOKEN is no Mapillary token: those start with MLY|")
     session = requests.Session()
     session.headers["Authorization"] = f"OAuth {token}"
     session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=workers))

@@ -28,20 +28,20 @@ TITLE = {
 
 CHECK = {
     classify.UNTAGGED: """\
-Ohne `bicycle=*` fahren Router nicht über einen Fußweg. Trage bitte ein, was vor Ort gilt, auch wenn es „nein“ ist:
+Ohne `bicycle=*` fahren Router nicht über einen Fußweg. Es kommt auf das Schild an:
 
 - Radweg-Schild (237, 240 oder 241) → `bicycle=designated`
 - Gehweg mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
-- kein Schild und nicht als Gehweg erkennbar → `highway=path` oder `bicycle=yes`
-- Gehweg ohne Freigabe → `bicycle=no`, bei einem kurzen Schiebestück im Zug eines Radwegs `bicycle=dismount`""",
+- kein Schild und kein Gehweg, zum Beispiel ein breiter Weg durch Wald oder Feld → `highway=path`
+- Gehweg ohne Freigabe → „Kein Fehler“ (Not an Issue). `bicycle=no` ist dann nicht nötig.""",
     classify.ACCESS: """\
 `vehicle=*` und `access=*` sperren auch für Fahrräder, solange `bicycle=*` fehlt. Es kommt auf das Schild an:
 
 - Verbot für Kraftfahrzeuge (260), oft mit „Landwirtschaftlicher Verkehr frei“ → `motor_vehicle=agricultural` statt \
 `vehicle=agricultural`. Räder dürfen durch.
-- Verbot für Fahrzeuge aller Art (250) → gilt auch fürs Rad. Dann nur `traffic_sign=DE:250` ergänzen.
+- Verbot für Fahrzeuge aller Art (250) → gilt auch fürs Rad, OSM stimmt also. Ergänze nur `traffic_sign=DE:250`.
 - 250 mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
-- Privatweg → `bicycle=permissive`, wenn Radfahren geduldet ist, sonst `bicycle=private`
+- Privatweg → `bicycle=permissive`, wenn Radfahren geduldet ist, sonst „Kein Fehler“ (Not an Issue)
 
 Oft geht die Sperre auf den nächsten Abschnitten weiter. Bitte prüfe sie gleich mit.""",
     classify.BLOCKED: """\
@@ -50,13 +50,13 @@ An diesem Punkt endet für Router der Weg.
 - Barriere ist weg → `barrier=*` am Knoten löschen
 - Durchgang oder Lücke für Räder → `bicycle=yes` am Knoten
 - Barriere steht neben dem Weg, nicht darauf → Knoten vom Weg lösen
-- wirklich zu → `bicycle=no` und `check_date=*` eintragen""",
+- wirklich zu → „Kein Fehler“ (Not an Issue)""",
     classify.UNCONNECTED: """\
 In OSM haben sie keinen gemeinsamen Punkt, Router kommen nicht von einem auf den anderen.
 
 - vor Ort verbunden → gemeinsamen Knoten setzen
 - es fehlt ein kurzes Stück → als eigenen Weg ergänzen
-- durch Bordstein, Grünstreifen oder Zaun getrennt → „Not an Issue“""",
+- durch Bordstein, Grünstreifen oder Zaun getrennt → „Kein Fehler“ (Not an Issue)""",
     classify.SIDEPATH: """\
 Die Fahrbahn ist mit `use_sidepath` für Räder gesperrt, daneben fehlt in OSM aber ein durchgehender Radweg.
 
@@ -69,25 +69,25 @@ Die Sperrung steht schon länger unverändert in OSM.
 - wieder offen → Sperrung entfernen (`access=no` löschen, `highway=construction` durch die richtige Klasse ersetzen)
 - noch gesperrt → `check_date=*` und, wenn bekannt, `opening_date=*` eintragen""",
     classify.MISSING: """\
-Als die Fahrten aufgezeichnet wurden, führte hier ein Weg durch. Heute fehlt er in OSM oder hat keinen Anschluss.
+Als die Fahrten aufgezeichnet wurden, führte hier ein Weg durch. Heute fehlt er in OSM oder hat keinen Anschluss. \
+Der Punkt auf der Karte zeigt nur ungefähr, wo.
 
 - Weg ist da → ergänzen und auf beiden Seiten anschließen
-- Weg ist weg (überbaut, eingezäunt) → „Not an Issue“""",
+- Weg ist weg (überbaut, eingezäunt) → „Kein Fehler“ (Not an Issue)""",
     classify.DIRECTION: """\
 Zu klären ist, was auf den Schildern steht:
 
 - „Radverkehr frei“ (1022-10) unter „Verbot der Einfahrt“ (267) am Ende der Straße → `oneway:bicycle=no`
 - „Radverkehr im Gegenverkehr“ (1000-33) unter dem Einbahnstraßen-Schild (220) am Anfang → `oneway:bicycle=no`
-- keins von beiden → `oneway:bicycle=yes`
-
-Auch mit `yes` ist die Frage geklärt, und die Straße taucht nicht wieder auf.""",
+- 267 oder 220 ist gut zu sehen, aber ohne Zusatzschild → „Kein Fehler“ (Not an Issue). \
+`oneway:bicycle=yes` ist dann nicht nötig.""",
 }
 
 # The same in one line, for the further causes of a finding.
 ALSO = {
     classify.ACCESS: "Ein Stück ist mit `vehicle=*` oder `access=*` gesperrt. Gilt das auch fürs Rad? "
     "Sonst `bicycle=yes` ergänzen.",
-    classify.UNTAGGED: "Auch einem Fußweg fehlt hier `bicycle=*`. Trage ein, ob man dort Rad fahren darf.",
+    classify.UNTAGGED: "Auch einem Fußweg fehlt hier `bicycle=*`. Ist Radfahren dort laut Schild erlaubt, ergänze es.",
     classify.SIDEPATH: "Die Fahrbahn ist mit `use_sidepath` für Räder gesperrt. Ist der Radweg daneben durchgehend "
     "eingetragen?",
     classify.DIRECTION: "Ein Stück ist Einbahnstraße. Ist Radverkehr in Gegenrichtung frei? Dann "
@@ -96,6 +96,12 @@ ALSO = {
     "gemeinsamen Knoten.",
     classify.OUTDATED: "Ein Stück ist als gesperrt eingetragen. Ist das noch aktuell?",
 }
+
+UNSURE = "**Nicht zu erkennen?** Dann überspringe die Aufgabe bitte, statt zu raten."
+NO_IMAGE = (
+    "⚠️ **Nur mit Ortskenntnis:** Mapillary hat hier kein passendes Bild. Kennst du die Stelle nicht, überspringe "
+    "die Aufgabe bitte."
+)
 
 CROSSING = (
     "- Querung mit Radfurt oder Fahrrad-Symbol in der Ampel → `bicycle=yes`; fehlt die Radfurt in OSM, ergänze sie"
@@ -235,9 +241,15 @@ def _check(record) -> str:
         out += "\n" + CROSSING
     if kind == classify.DIRECTION and record.get("share", 0) >= WRONG_WAY_SHARE:
         out = f"{WRONG_WAY}\n\n{out}"
+    out += "\n\n" + UNSURE
     if others:
         out += "\n\n**Außerdem:** " + " ".join(ALSO[k] for k in others if k in ALSO)
     return out
+
+
+def looked_without_result(record) -> bool:
+    """Whether Mapillary was asked for an image and has none. Without a token nobody asked."""
+    return "image" in record and not record["image"]
 
 
 def _image_line(record) -> str:
@@ -255,6 +267,8 @@ def _image_line(record) -> str:
     else:
         url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
         line = f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Radverkehrs-Schilder hier.)"
+        if looked_without_result(record):
+            line = f"{NO_IMAGE}\n\n{line}"
     if signs:
         found = ", ".join(
             f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})" for s in signs

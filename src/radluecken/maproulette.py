@@ -43,6 +43,8 @@ class ApiError(RuntimeError):
 
 class Client:
     def __init__(self, token: str, base: str = BASE):
+        if not token.startswith("mrt_"):  # never send a token meant for someone else
+            raise ValueError("MAPROULETTE_API_KEY is no token for API v3: those start with mrt_")
         self.base = base.rstrip("/")
         self.session = requests.Session()
         self.session.headers["Authorization"] = f"Bearer {token}"
@@ -106,6 +108,7 @@ def _body(settings: Campaign) -> dict:
         "difficulty": settings.difficulty,
         "changeset_comment": settings.changeset_comment,
         "changeset_source": settings.changeset_source,
+        "info_url": settings.info_url,
     }
 
 

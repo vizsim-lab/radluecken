@@ -191,15 +191,13 @@ def _record(remaining, net, as_of):
     lead = causes[0][0]
 
     around = shapely.linestrings(main.line).buffer(30)
-    if lead.reason == BARRIER:
+    if lead.reason in (BARRIER, MISSING_WAY):  # a missing way: no line, it would trace the rides
         geometry = {"type": "Point", "coordinates": _degrees(lead.x, lead.y)}
     else:
         lines = []
         for u, _ in causes:
             if u.reason == CONNECTION:
                 lines.append(shapely.linestrings(u.line))
-            elif u.reason == MISSING_WAY:
-                lines.append(shapely.linestrings([(main.x0, main.y0), (main.x1, main.y1)]))
             elif u.way >= 0:
                 lines.append(_way_line(net, u.way, around))
         geometry = _geojson(lines)

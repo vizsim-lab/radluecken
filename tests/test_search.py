@@ -70,6 +70,11 @@ def test_the_sign_on_the_way_decides(street, sign, found):
     assert len(find(street)[0]) == found
 
 
+def test_opening_hours_for_bicycles_answer_the_question(street):
+    street.way([(480, 0), (520, 0)], highway="pedestrian", **{"bicycle:conditional": "yes @ (19:00-09:00)"})
+    assert find(street)[0] == []
+
+
 def test_a_way_beside_it_is_enough(street):
     street.way([(480, 0), (520, 0)], highway="footway")
     street.way([(400, 0), (400, 30), (600, 30), (600, 0)], highway="cycleway")
@@ -135,6 +140,7 @@ def test_nothing_on_the_map(world):
     r = the_one(world)
     assert r["kinds"] == ["missing_way"]
     assert r["id"].startswith("missing_way@")
+    assert r["geometry"]["type"] == "Point"  # a line would trace the rides
     assert r["elements"] == [] == r["beside"]
 
 

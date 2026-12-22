@@ -9,6 +9,9 @@
 # After a change of the code there is no need to download again: give the number of an earlier run
 # (from its address) as "osm_run" and its prepared data are used, as long as the cache has them.
 #
+# With "only_tasks" nothing is searched: the findings on the branch "results" get new texts and the
+# newest images, in about five minutes.
+#
 # The OSM file is several GB, too much for artifacts, so it travels through the cache.
 # Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
 name: Search Germany
@@ -22,6 +25,10 @@ on:
       osm_run:
         description: Use the prepared OSM data of this earlier run (its number), empty for fresh data
         default: ""
+      only_tasks:
+        description: No search, only new texts and images for the last findings
+        type: boolean
+        default: false
 
 permissions:
   contents: write # the branch "results"
@@ -39,7 +46,7 @@ env:
 
 jobs:
   prepare:
-    if: ${{ !inputs.osm_run }}
+    if: ${{ !inputs.osm_run && !inputs.only_tasks }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -63,7 +70,7 @@ jobs:
 
   search:
     needs: prepare
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && !inputs.only_tasks }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -104,12 +111,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@v7
+        if: ${{ inputs.only_tasks }}
+        with:
+          ref: results
+          path: data/last
       - uses: actions/cache/restore@v6
+        if: ${{ !inputs.only_tasks }}
         with:
           path: data/mapillary_trafficsigns
           key: signs-${{ env.OSM_RUN }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@v8
+        if: ${{ !inputs.only_tasks }}
         with:
           pattern: boxes-*
           merge-multiple: true
@@ -118,10 +132,11 @@ jobs:
         run: |
           {
             echo '```'
-            uv run --locked radluecken tasks
+            uv run --locked radluecken tasks $FINDINGS
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
+          FINDINGS: ${{ inputs.only_tasks && '--findings data/last/findings.json' || '' }}
           # Optional: with it every task links to the newest image instead of the Mapillary map.
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
       - name: Put them on the branch "results"

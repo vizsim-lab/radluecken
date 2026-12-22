@@ -17,7 +17,7 @@ _HOW = (
 {how}
 
 **Wichtig:** Die Fahrten sind nur ein Hinweis, keine Quelle für OSM. Bitte trage nur ein, was auf Bildern zu sehen \
-oder dir vor Ort bekannt ist.
+oder dir vor Ort bekannt ist. Lässt es sich nicht erkennen, überspringe die Aufgabe, statt zu raten.
 
 """
     + RIDES
@@ -29,8 +29,14 @@ class Campaign:
     name: str
     description: str
     difficulty: str  # easy, normal, expert
-    changeset_comment: str
+    comment: str
+    hashtag: str  # one per campaign, so their changesets can be told apart
     changeset_source: str = "Mapillary; local knowledge"
+    info_url: str | None = None  # such as the thread in the forum where the campaign was announced
+
+    @property
+    def changeset_comment(self) -> str:
+        return f"{self.comment} {self.hashtag} #maproulette"
 
 
 CAMPAIGNS = {
@@ -47,7 +53,8 @@ oder eine Barriere ist längst weg.
             "Übrig bleiben die Stellen, an denen auch der Router Valhalla einen Umweg macht."
         ),
         difficulty="normal",
-        changeset_comment="Lücke im Radnetz geprüft (Radrouting) #radluecken #maproulette",
+        comment="Lücke im Radnetz geprüft (Radrouting)",
+        hashtag="#missing-bike-link_ridden-routes",
     ),
     "oneways": Campaign(
         name="Einbahnstraßen in Deutschland: Radverkehr in Gegenrichtung frei?",
@@ -61,6 +68,7 @@ dazu, ob das erlaubt ist (`oneway:bicycle=*` fehlt). Meist genügt ein Blick auf
             "20 Fahrten und einem Viertel gegen die Einbahnrichtung."
         ),
         difficulty="easy",
-        changeset_comment="Einbahnstraße: Radverkehr in Gegenrichtung geprüft #radluecken #maproulette",
+        comment="Einbahnstraße: Radverkehr in Gegenrichtung geprüft",
+        hashtag="#missing-oneway-bicycle_ridden-routes",
     ),
 }

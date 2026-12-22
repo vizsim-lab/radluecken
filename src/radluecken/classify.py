@@ -149,7 +149,7 @@ def kind(cause, net, as_of: date) -> str:
         return DELIBERATE if maintained(tags, int(net.edited[cause.way]), as_of) else OUTDATED
     if g == rules.FORBIDDEN:
         return DELIBERATE
-    if g in (rules.FOOTWAY, rules.ACCESS) and sign_says(tags) is False:
+    if g in (rules.FOOTWAY, rules.ACCESS) and (sign_says(tags) is False or tags.get("bicycle:conditional")):
         return DELIBERATE
     if g == rules.ONEWAY and (
         tags.get("oneway:bicycle") is not None
