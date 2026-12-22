@@ -9,7 +9,12 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no`, if the signs say so |
 
-The run of 22 December 2026 (OSM of the day before) tested 3 million points on ridden paths and left **538 gaps**: 280 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 85 of them are on a signed cycle route. Plus **837 oneway streets**.
+- **Gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
+- **Oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
+
+Both were created on 22 December 2026 and are unlisted until `publish`.
+
+The run of that day (OSM of the day before) tested 3 million points on ridden paths and left **525 gaps**: 267 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 84 of them are on a signed cycle route. Plus **837 oneway streets**. For 971 of the 1,362 spots there is a Mapillary image.
 
 ## How a gap is found
 
@@ -17,7 +22,7 @@ The run of 22 December 2026 (OSM of the day before) tested 3 million points on r
 2. **Test.** Can a bicycle router get along the path on today's network? Points every 60 m; a detour of more than 25 % + 150 m fails. The failing stretch is narrowed down.
 3. **Way beside it?** With 60 m of reach and 150 m more on both ends the test is repeated. If it passes, there is a usable way on the other side of the road, and nothing to do.
 4. **Cause.** A second search may use closed ways and jump up to 15 m. The rules it breaks along the ridden line are the cause: the OSM element a mapper has to look at.
-5. **On purpose?** `bicycle=no`, steps, a sign DE:239 or DE:250 on the way, works someone looked after within a year: the map is right, no task.
+5. **On purpose?** `bicycle=no`, steps, a sign DE:239 or DE:250 on the way, hours for bicycles (`bicycle:conditional`), works someone looked after within a year: the map is right, no task.
 6. **Second opinion.** Valhalla, built from the same extract, has to take a detour as well. The task links to that route on openstreetmap.org.
 
 Matching ways one to one does not work: the rides were snapped to the OSM network of about 2020, and only a quarter of the ridden segments in Berlin still lies on identical nodes.
@@ -25,14 +30,14 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 ## Run it on GitHub
 
 1. **Search:** Actions → *Search Germany* → Run workflow (about 90 minutes of runner time). After about half an hour the task files on the branch [`results`](../../tree/results) are new.
-2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work) and store it as the repository secret `MAPROULETTE_API_KEY`.
+2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work), with the scopes `challenges:read` and `challenges:write`, and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
 
 High priority goes to spots with a clue that bicycles may pass: a signed cycle route (`route=bicycle`) runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33.
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to the newest image that shows the spot, instead of the Mapillary map. Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 
-The changesets of each campaign carry a hashtag of their own (`campaigns.py`): `#missing-bike-link_ridden-routes` and `#missing-oneway-bicycle_ridden-routes`. The challenges are created in the home project of the token's owner and can be moved to another one on the website; later uploads still find them.
+The changesets of each campaign carry a hashtag of their own (`campaigns.py`). The challenges are created in the home project of the token's owner and can be moved to another one on the website; later uploads still find them.
 
 ## Run it locally
 
