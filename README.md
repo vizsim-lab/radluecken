@@ -9,7 +9,7 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no` or `yes`, by the signs |
 
-The run of 22 December 2026 (OSM of the day before) tested 3 million points on ridden paths and left **538 gaps**: 280 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. Plus **837 oneway streets**.
+The run of 22 December 2026 (OSM of the day before) tested 3 million points on ridden paths and left **538 gaps**: 280 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 85 of them are on a signed cycle route. Plus **837 oneway streets**.
 
 ## How a gap is found
 
