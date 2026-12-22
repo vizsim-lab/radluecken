@@ -109,3 +109,20 @@ def test_from_map_and_rides_to_the_task_file(tmp_path, monkeypatch):
     [task] = [json.loads(line) for line in (out / "tasks_gaps.ndjson").read_text(encoding="utf-8").splitlines()]
     assert task["id"] == f"way/{footway}@untagged"
     assert task["properties"]["rides"] == 140
+
+
+def test_a_box_that_fails_does_not_stop_the_others(capsys):
+    class Future:
+        def __init__(self, value):
+            self.value = value
+
+        def result(self):
+            if isinstance(self.value, Exception):
+                raise self.value
+            return self.value
+
+    bad, good = Future(ValueError("broken")), Future("b: 1 gaps")
+    running = {bad: SimpleNamespace(key="a"), good: SimpleNamespace(key="b")}
+    assert search._report(running, [bad, good]) == 1
+    assert running == {}
+    assert "a: FAILED\nb: 1 gaps" in capsys.readouterr().out

@@ -126,6 +126,12 @@ def test_nothing_to_ask_when_it_is_mapped(world, tags):
     assert oneways(world) == []
 
 
+def test_nobody_rides_against_any_oneway_street(world):
+    world.way([(0, 0), (300, 0)], highway="residential", oneway="yes")
+    world.ride([(0, 0), (300, 0)], there=60)
+    assert oneways(world) == []
+
+
 def test_the_other_carriageway_explains_the_rides(world):
     world.way([(0, 0), (300, 0)], highway="tertiary", oneway="yes", name="Allee")
     world.way([(300, 15), (0, 15)], highway="tertiary", oneway="yes", name="Allee")
@@ -144,3 +150,26 @@ def test_two_ways_of_one_street_are_one_finding(world):
 def test_the_file_says_how_old_it_is(world):
     world.way([(0, 0), (10, 0)], highway="residential")
     assert world.net().as_of == AS_OF.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_findings_are_named_after_the_nearest_place(street):
+    street.way([(480, 0), (520, 0)], highway="footway")
+    street.node(700, 300, place="suburb", name="Westend")
+    street.node(2500, 0, place="town", name="Kleinstadt", population="9000")
+    street.node(9000, 0, place="city", name="Großstadt", population="600 000")
+    net = street.net()
+    records, _ = findings.from_gaps(gaps.find(net, street.rides())[0], net, TODAY)
+    findings.name_places(records, net)
+    assert records[0]["place"] == "Westend, Großstadt"
+
+
+def test_the_surroundings_say_where_a_router_may_ride(street):
+    street.way([(480, 0), (520, 0)], highway="footway")
+    net = street.net()
+    [record] = findings.from_gaps(gaps.find(net, street.rides())[0], net, TODAY)[0]
+    around = findings.surroundings(record, net)
+    assert around["half"] == 110
+    footways = [w for w in around["ways"] if w[0] == 0]
+    assert len(footways) == 1 and footways[0][1] == 0  # narrow and closed
+    assert abs(abs(footways[0][4] - footways[0][2]) - 40) <= 1  # 40 m long
+    assert all(w[1] == 1 for w in around["ways"] if w[0] == 1)

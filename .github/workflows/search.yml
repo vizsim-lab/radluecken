@@ -1,10 +1,13 @@
 # Search all of Germany and put the task files on the branch "results".
 #
-# Start it by hand (Actions > Search Germany > Run workflow) or by pushing a tag search-<date>.
+# By hand: Actions > Search Germany > Run workflow. Takes about 40 minutes.
 #
 #   prepare   rides (converted once, then cached), OSM from Geofabrik or its mirror, traffic signs
 #   search    166 boxes in eight shares; a failed share can be run again on its own
 #   tasks     merge, evidence, task texts; the files replace those on the branch "results"
+#
+# After a change of the code there is no need to download again: give the number of an earlier run
+# (from its address) as "osm_run" and its prepared data are used, as long as the cache has them.
 #
 # The OSM file is several GB, too much for artifacts, so it travels through the cache.
 # Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
@@ -16,8 +19,9 @@ on:
       min_rides:
         description: Rides through a gap, both directions together
         default: "50"
-  push:
-    tags: ["search-*"]
+      osm_run:
+        description: Use the prepared OSM data of this earlier run (its number), empty for fresh data
+        default: ""
 
 permissions:
   contents: write # the branch "results"
@@ -30,8 +34,12 @@ defaults:
   run:
     shell: bash
 
+env:
+  OSM_RUN: ${{ inputs.osm_run || github.run_id }}
+
 jobs:
   prepare:
+    if: ${{ !inputs.osm_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -55,6 +63,7 @@ jobs:
 
   search:
     needs: prepare
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -74,20 +83,22 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: data/osm
-          key: osm-${{ github.run_id }}
+          key: osm-${{ env.OSM_RUN }}
           fail-on-cache-miss: true
       - run: uv run --locked radluecken run --part "$PART/8" --jobs 2 --min-rides "$MIN_RIDES"
         env:
           PART: ${{ matrix.part }}
-          MIN_RIDES: ${{ inputs.min_rides || '50' }}
+          MIN_RIDES: ${{ inputs.min_rides }}
       - uses: actions/upload-artifact@v7
         with:
           name: boxes-${{ matrix.part }}
           path: data/out/boxes
+          overwrite: true
           retention-days: 14
 
   tasks:
     needs: search
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -96,7 +107,7 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: data/mapillary_trafficsigns
-          key: signs-${{ github.run_id }}
+          key: signs-${{ env.OSM_RUN }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@v8
         with:

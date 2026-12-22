@@ -93,18 +93,14 @@ def find(net: Network, rides: Rides, in_area=None, e: Settings = Settings()) -> 
     if not len(w):
         return pd.DataFrame(columns=COLUMNS)
     along = np.where(net.fwd[w] == rules.OPEN, c > 0, c < 0)
-    part = pd.DataFrame({"way": w, "along": along, "m": f.length[q[i]], "fm": f.length[q[i]] * f.count[q[i]]})
-    per = part.groupby(["way", "along"])[["m", "fm"]].sum().unstack(fill_value=0.0)
-    length = np.bincount(net.sw, net.sl, len(net.way_id))
-    t = pd.DataFrame({"way": per.index, "length": length[per.index]})
-    for name, side in (("along", True), ("against", False)):
-        metres = per["m"].get(side, 0.0).to_numpy()
+    ways, at = np.unique(w, return_inverse=True)
+    length = np.bincount(net.sw, net.sl, len(net.way_id))[ways]
+    t = pd.DataFrame({"way": ways, "length": length})
+    for name, side in (("along", along), ("against", ~along)):
+        metres = np.bincount(at[side], f.length[q[i]][side], len(ways))
+        rides_m = np.bincount(at[side], (f.length[q[i]] * f.count[q[i]])[side], len(ways))
         t[f"m_{name}"] = metres
-        t[name] = (
-            (per["fm"].get(side, 0.0).to_numpy() / np.maximum(np.maximum(metres, 0.8 * t["length"]), 1))
-            .round()
-            .astype(int)
-        )
+        t[name] = np.round(rides_m / np.maximum(np.maximum(metres, 0.8 * length), 1)).astype(int)
     return _merge_streets(t, net, e)
 
 

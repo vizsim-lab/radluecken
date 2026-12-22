@@ -33,6 +33,7 @@ OSMIUM_FILTER = (
     "w/man_made=pier",
     "w/railway=platform",
     "w/public_transport=platform",
+    "n/place=city,town,village,suburb",
     "r/type=restriction",
     "r/route=bicycle",
 )
@@ -157,6 +158,7 @@ def prepare(source: str | Path, folder: str | Path) -> Osm:
     source, osm = Path(source), Osm(Path(folder))
     about = osm.folder / "about.json"
     state = {"source": source.name, "bytes": source.stat().st_size, "as_of": osm_date(source).isoformat()}
+    state["filter"] = list(OSMIUM_FILTER)
     if about.exists() and json.loads(about.read_text()) == state:
         return osm
     osm.ids.mkdir(parents=True, exist_ok=True)

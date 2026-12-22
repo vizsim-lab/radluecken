@@ -22,7 +22,7 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 
 ## Run it on GitHub
 
-1. **Search:** Actions → *Search Germany* → Run workflow, or push a tag `search-<date>`. The task files replace those on the branch [`results`](../../tree/results).
+1. **Search:** Actions → *Search Germany* → Run workflow. After about 40 minutes the task files on the branch [`results`](../../tree/results) are new.
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work) and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
 

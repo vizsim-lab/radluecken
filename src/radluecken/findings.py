@@ -258,6 +258,61 @@ def from_oneways(table, net: Network, as_of: date):
     return records
 
 
+def name_places(records, net: Network) -> None:
+    """Where each finding is, from the nearest place node: "Wedding, Berlin" or "Hiddensee"."""
+    if not net.places:
+        return
+    names, kinds, people, x, y = zip(*net.places)
+    x, y = np.array(x), np.array(y)
+    towns = np.flatnonzero([k in ("city", "town") for k in kinds])
+    reach = np.sqrt(np.maximum(np.array(people)[towns], 1))  # a suburb belongs to the big city, not the small town
+    for r in records:
+        rx, ry = TO_METRES.transform(r["lon"], r["lat"])
+        away = np.hypot(x - rx, y - ry)
+        i = int(np.argmin(away))
+        r["place"] = names[i]
+        if kinds[i] == "suburb" and len(towns):
+            r["place"] += f", {names[towns[np.argmin(away[towns] / reach)]]}"
+
+
+# Width a way is drawn with on the review page, by its importance.
+_WIDE = frozenset({"motorway", "trunk", "primary", "secondary", "tertiary"})
+_NARROW = frozenset(
+    {"footway", "steps", "path", "cycleway", "pedestrian", "track", "bridleway", "corridor", "platform"}
+)
+
+
+def surroundings(record, net: Network, most_m: float = 300.0) -> dict:
+    """The ways around a finding for the review page, in whole metres from its main spot.
+
+    One list per piece of way: width (2 main road, 1 street, 0 path), 1 where a router may ride,
+    then x, y, x, y, ...
+    """
+    lon, lat = record["lon"], record["lat"]
+    x, y = TO_METRES.transform(lon, lat)
+    xs, ys = TO_METRES.transform(*np.array(_points(record["geometry"])).T)
+    half = float(np.clip(max(np.abs(xs - x).max(), np.abs(ys - y).max()) + 50, 110, most_m))
+    window = shapely.box(x - half, y - half, x + half, y + half)
+    scale = 111_320 * np.array([np.cos(np.radians(lat)), 1.0])
+    ways = []
+    for way in np.unique(net.sw[net.tree.query(window, predicate="intersects")]).tolist():
+        highway = net.tags[way].get("highway")
+        width = 2 if highway in _WIDE else 0 if highway in _NARROW else 1
+        opened = int(rules.OPEN in (net.fwd[way], net.bwd[way]))
+        cut = shapely.intersection(_way_line(net, way), window)
+        for part in getattr(cut, "geoms", [cut]):
+            if part.geom_type == "LineString" and not part.is_empty:
+                degrees = np.stack(TO_DEGREES.transform(*shapely.get_coordinates(part).T), 1)
+                metres = np.round((degrees - (lon, lat)) * scale).astype(int)
+                ways.append([width, opened, *metres.ravel().tolist()])
+    return {"half": round(half), "ways": ways}
+
+
+def _points(geometry):
+    c = geometry["coordinates"]
+    return [c] if geometry["type"] == "Point" else c if geometry["type"] == "LineString" else [p for l in c for p in l]
+
+
 def merge(records, apart_m: float = 150.0) -> list:
     """Records of all boxes as one list, each id once.
 

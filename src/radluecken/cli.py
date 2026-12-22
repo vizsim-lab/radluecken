@@ -123,7 +123,8 @@ def run(args):
     within = regions.boundary(args.boundary)
     bbox = tuple(float(v) for v in args.bbox.split(",")) if args.bbox else _bounds(within)
     wanted = regions.part(regions.boxes(rides, bbox=bbox), args.part)
-    search.run(osm, rides, within, args.out, paths.WORK, wanted, args.min_rides, args.jobs)
+    good = search.run(osm, rides, within, args.out, paths.WORK, wanted, args.min_rides, args.jobs)
+    return 0 if good else 1
 
 
 def _bounds(area):
