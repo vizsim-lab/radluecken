@@ -89,32 +89,42 @@
   "no_path": {
    "spots": 7379,
    "km": 3159.7,
-   "task": 6882
+   "task": 5631
   },
   "no_path: further away": {
-   "spots": 497,
-   "km": 163.0,
+   "spots": 437,
+   "km": 154.3,
+   "task": 0
+  },
+  "no_path: lane beside it": {
+   "spots": 714,
+   "km": 316.0,
    "task": 0
   },
   "no_path: nothing there": {
-   "spots": 2434,
-   "km": 885.8,
-   "task": 2434
+   "spots": 1733,
+   "km": 754.5,
+   "task": 1733
   },
   "no_path: one side only": {
-   "spots": 2518,
-   "km": 1408.6,
-   "task": 2518
+   "spots": 2490,
+   "km": 1405.4,
+   "task": 2490
   },
   "no_path: other side": {
-   "spots": 232,
-   "km": 89.4,
-   "task": 232
+   "spots": 223,
+   "km": 88.6,
+   "task": 223
   },
   "no_path: path without bicycle=*": {
-   "spots": 1698,
-   "km": 612.9,
-   "task": 1698
+   "spots": 1185,
+   "km": 368.8,
+   "task": 1185
+  },
+  "no_path: roundabout or ramp": {
+   "spots": 597,
+   "km": 72.2,
+   "task": 0
   },
   "on_road": {
    "spots": 4492,
@@ -157,7 +167,8 @@
   "km": 1475,
   "reported by Osmose": 2762,
   "in a running campaign": 88,
-  "sign for bicycles close by": 467,
+  "sign that allows bicycles close by": 563,
+  "sign on the way allows bicycles": 102,
   "shorter than 30 m": 1423,
   "not reported by Osmose, by kind": {
    "farm track": 1285,
@@ -171,13 +182,20 @@
   }
  },
  "no_path, tasks": {
-  "spots": 6882,
-  "on a route": 610
+  "spots": 5631,
+  "on a route": 564,
+  "on a route, by kind": {
+   "path without bicycle=*": 209,
+   "one side only": 192,
+   "nothing there": 141,
+   "other side": 22
+  }
  },
  "on_road, compulsory": {
   "spots": 1235,
   "from 50 m": 937,
   "cycleway on both sides": 332,
+  "from 50 m, no roundabout, one side": 678,
   "networks": {
    "lcn": 756,
    "rcn": 544,
@@ -187,5 +205,10 @@
    "lcn-old": 2,
    "lcn;lwn": 1
   }
+ },
+ "on_road, use_sidepath missing but blue sign on the cycleway": {
+  "spots": 602,
+  "from 50 m": 433,
+  "km": 182
  }
 }
