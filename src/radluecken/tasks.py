@@ -23,10 +23,10 @@ def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
     if record.get("images") == []:
         return "low"  # only for people who know the place
-    if record.get("signs"):
-        return "high"  # a sign says bicycles may ride here
     if record["campaign"] == "oneways":
         return _of_oneway(record)
+    if record.get("signs"):
+        return "high"  # a sign says bicycles may ride here
     if record.get("routes"):
         return "high"  # a signed cycle route that a router cannot follow
     lead = record["kinds"][0]
@@ -44,15 +44,22 @@ def priority(record) -> str:
 def _of_oneway(record) -> str:
     """By what hangs at its ends. How many rode against the direction says nothing about it: people do
     that where it is allowed and where it is not."""
-    plates = [i["below"] for i in record.get("images") or [] if "below" in i]
+    images = record.get("images") or []
+    plates = [i["below"] for i in images if "below" in i]
     if any(plates):
-        return "high"  # there is a plate, and about half of them are for bicycles
+        return "high"  # there is a plate, though not every one is for bicycles
+    if record.get("signs"):  # one for bicycles close by, maybe about another street
+        return "medium" if any(_no_entry_for_all(i) for i in images) else "high"
     if plates:
         return "low"  # a sign without one, but the image is old or shows the wrong end
     if record.get("routes"):
         return "high"
-    an_end = "images" not in record or any(i["where"] != "street" for i in record["images"])
+    an_end = "images" not in record or any(i["where"] != "street" for i in images)
     return "medium" if an_end else "low"  # nothing to decide it by yet, the signs hang at the ends
+
+
+def _no_entry_for_all(image) -> bool:
+    return image["sign"] == "267" and image.get("below") is False
 
 
 def answered(record) -> bool:
@@ -62,7 +69,7 @@ def answered(record) -> bool:
         return False
     images = record.get("images") or []
     since = f"{int(record['as_of'][:4]) - ANSWERED_YEARS}{record['as_of'][4:]}"
-    closed = any(i["sign"] == "267" and i.get("below") is False and i["date"] >= since for i in images)
+    closed = any(_no_entry_for_all(i) and i["date"] >= since for i in images)
     return closed and not any(i.get("below") for i in images)
 
 

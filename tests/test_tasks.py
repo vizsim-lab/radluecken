@@ -132,13 +132,16 @@ def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
     assert tasks.priority(street(images=[seen("1", "out")])) == "medium"
     assert tasks.priority(street(images=[seen("1", "out")], **route)) == "high"
     assert tasks.priority(street(images=[seen("1", "street")])) == "low"
+    close_by = {"signs": [{"number": "1022-10", "metres": 5, "last_seen": "2026-01-01", "id": "1"}]}
+    assert tasks.priority(street(images=[seen("1", "out")], **close_by)) == "high"
+    assert tasks.priority(street(images=[bare], **close_by)) == "medium"
 
     assert tasks.answered(street(images=[bare])) and tasks.answered(street(images=[bare, of_the_other_end]))
     assert not tasks.answered(street(images=[plate]))
     assert not tasks.answered(street(images=[bare, seen("2", "in", "220-20", below=True)]))
     assert not tasks.answered(street(images=[of_the_other_end]))  # there the plate is missing now and then
     assert not tasks.answered(street(images=[bare | {"date": "2023-12-18"}]))  # may have been opened since
-    assert not tasks.answered(street(images=[bare], signs=[{"number": "1022-10"}]))
+    assert not tasks.answered(street(images=[bare], **close_by))
     assert not tasks.answered(street(images=[])) and not tasks.answered(street())
     assert not tasks.answered(gap(images=[seen("1", "spot", "239")]))
 

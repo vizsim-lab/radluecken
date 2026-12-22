@@ -7,9 +7,10 @@
     uv run --script scripts/contact_sheet.py data/out/findings.json data/out
 
 samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
-signs.jpg shows signs of oneway streets close up, those with a plate below first, then those without:
-there no plate for bicycles should be seen, because "no entry" without one means no task. Needs
-MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption says.
+signs.jpg shows the signs at the ends of the oneway streets close up, first those with a plate below, then
+those without: there no plate for bicycles should be seen, because "no entry" without one means no task.
+Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
+says.
 """
 
 import base64
@@ -27,7 +28,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 OF_A_SORT = 6
 WITHOUT_SIGN = 16  # these are the doubtful ones
-CLOSE_UP = {("267", True): 32, ("220", True): 16, ("267", False): 64}  # sign, with a plate: how many
+CLOSE_UP = (("267", True), ("220", True), ("267", False), ("220", False))  # sign, with a plate
 CLASS = {
     "267": "regulatory--no-entry--",
     "220-10": "regulatory--one-way-left--",
@@ -54,11 +55,11 @@ def main(findings, folder):
     _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
 
     chosen = []
-    for (number, plate), wanted in CLOSE_UP.items():
+    for number, plate in CLOSE_UP:
         some = [(r, i) for r, i in found if (i["sign"] or "").startswith(number) and i.get("below") is plate]
         print("plate below" if plate else "nothing below", number, len(some))
-        chosen += random.sample(some, min(len(some), wanted))
-    _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=85)
+        chosen += some
+    _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=80)
 
 
 def _ask(session, what, fields):

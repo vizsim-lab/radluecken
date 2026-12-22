@@ -232,26 +232,40 @@ def detection(value, left, top, right, bottom):
     return {"value": value, "geometry": base64.b64encode(tile).decode()}
 
 
+SIGN, NO_STOPPING = "object--traffic-sign--front", "regulatory--no-stopping--g1"
+
+
 @pytest.mark.parametrize(
-    ("other", "found"),
+    ("others", "found"),
     [
-        (("object--traffic-sign--front", 1010, 1110, 1090, 1160), True),
-        (("complementary--except-bicycles--g1", 1010, 1200, 1090, 1250), True),  # below another plate
-        (("object--traffic-sign--front", 1000, 1000, 1100, 1100), False),  # the sign itself
-        (("object--traffic-sign--front", 1010, 840, 1090, 890), False),  # above it
-        (("object--traffic-sign--front", 1300, 1110, 1380, 1160), False),  # beside it
-        (("object--traffic-light--pedestrians-front", 1010, 1110, 1090, 1260), False),
+        ([(SIGN, 1010, 1110, 1090, 1160)], True),
+        ([(SIGN, 1000, 1000, 1100, 1160)], True),  # sign and plate in one
+        ([("regulatory--bicycles-only--g1", 1000, 1110, 1100, 1210)], True),  # no plate, but as good
+        ([(SIGN, 1000, 1000, 1100, 1100)], False),  # the sign itself
+        ([(SIGN, 1010, 840, 1090, 890)], False),  # above it
+        ([(SIGN, 1090, 1110, 1170, 1160)], False),  # at the next pole
+        ([(SIGN, 1010, 1200, 1090, 1250)], False),  # too far down
+        ([("object--traffic-light--pedestrians-front", 1010, 1110, 1090, 1260)], False),
+        ([(SIGN, 1000, 1110, 1100, 1210), (NO_STOPPING, 1002, 1112, 1098, 1208)], False),
+        # A plate, and below it a sign about something else.
+        ([(SIGN, 1010, 1105, 1090, 1155), (SIGN, 1000, 1160, 1100, 1260), (NO_STOPPING, 1000, 1160, 1100, 1260)], True),
     ],
 )
-def test_a_plate_hangs_right_below_its_sign(other, found):
-    small, large = (
-        ("regulatory--no-entry--g1", 1300, 1070, 1330, 1100),
-        ("regulatory--no-entry--g1", 1000, 1000, 1100, 1100),
-    )
-    client = mapillary((200, {"data": [detection(*d) for d in (small, large, other)]}))
+def test_a_plate_hangs_right_below_its_sign(others, found):
+    small = ("regulatory--no-entry--g1", 1300, 1070, 1330, 1100)
+    large = ("regulatory--no-entry--g1", 1000, 1000, 1100, 1100)
+    client = mapillary((200, {"data": [detection(*d) for d in (small, large, *others)]}))
     assert client.plate_below("7", "267") is found
     assert client.session.calls[0][0] == "https://graph.mapillary.com/7/detections"
-    assert mapillary((200, {"data": [detection(*other)]})).plate_below("7", "267") is None
+    assert mapillary((200, {"data": [detection(*d) for d in others]})).plate_below("7", "267") is None
+
+
+def test_the_plate_below_a_flat_sign_is_larger_than_the_sign_is_high():
+    oneway_sign = ("regulatory--one-way-right--g1", 1000, 1000, 1160, 1060)
+    for gap_below, found in ((100, True), (140, False)):
+        plate = (SIGN, 1040, 1060 + gap_below, 1120, 1120 + gap_below)
+        client = mapillary((200, {"data": [detection(*oneway_sign), detection(*plate)]}))
+        assert client.plate_below("7", "220-20") is found
 
 
 def test_a_busy_server_is_asked_again(monkeypatch):

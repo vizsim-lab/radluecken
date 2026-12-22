@@ -98,14 +98,16 @@ def _of_oneway(record, of_sign, around, plate_below) -> list:
 
 # Below "no entry" and the oneway sign: open to bicycles.
 PLATES = ("1022-10", "1000-33")
-# The signs that can carry one, as Mapillary calls them, and what a plate below may be called: it seldom
-# reads which plate it is, but nearly always marks that there is one.
+# The signs that can carry one, as Mapillary calls them. It seldom reads which plate hangs below, but
+# nearly always marks that there is one. Other signs, like "no stopping", it does read.
 CLASS = {
     "267": "regulatory--no-entry--",
     "220-10": "regulatory--one-way-left--",
     "220-20": "regulatory--one-way-right--",
 }
-ANOTHER_SIGN = ("object--traffic-sign--front", "complementary--", "regulatory--", "warning--", "information--")
+SOME_SIGN = "object--traffic-sign--front"
+OTHER_SIGNS = ("regulatory--", "warning--", "information--")
+FOR_BICYCLES = re.compile("bicycl|bike")
 # What can hang where one drives out of a oneway street and where one drives in, the best first.
 AT_GATE = {"out": (("1022-10",), ("267",)), "in": (("1000-33", "1022-10"), ("220-10", "220-20"))}
 
@@ -282,19 +284,28 @@ class Mapillary:
         return (self._get("images", {"fields": FIELDS, "limit": 1000, "bbox": box}) or {}).get("data") or []
 
     def plate_below(self, image, number: str) -> bool | None:
-        """Whether another sign hangs below the largest one of this number. None: that one is not there."""
+        """Whether a plate hangs right below the largest sign of this number, one that may be for bicycles.
+        None: that sign is not there."""
         answer = self._get(f"{image}/detections", {"fields": "value,geometry"}) or {}
         boxes = [(d["value"], _box(d["geometry"])) for d in answer.get("data") or []]
         signs = [box for value, box in boxes if value.startswith(CLASS[number])]
         if not signs:
             return None
         left, top, right, bottom = max(signs, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-        wide, high = right - left, bottom - top
+        size = (bottom - top) * (1 if number == "267" else 2.5)  # the oneway sign is flat, a plate is not
+        below = [
+            (value, box)
+            for value, box in boxes
+            if abs(_middle(box)[0] - (left + right) / 2) < 0.6 * (right - left)
+            and box[1] < bottom + 0.8 * size
+            and box[3] > bottom + 0.25 * size
+        ]
+        others = [b for value, b in below if value.startswith(OTHER_SIGNS) and not FOR_BICYCLES.search(value)]
         return any(
-            value.startswith(ANOTHER_SIGN)
-            and abs(x0 + x1 - left - right) < 1.6 * wide
-            and top + 0.7 * high < (y0 + y1) / 2 < bottom + 3 * high
-            for value, (x0, y0, x1, y1) in boxes
+            value.startswith("complementary--")
+            or FOR_BICYCLES.search(value) is not None
+            or (value.startswith(SOME_SIGN) and not any(_covers(other, box) for other in others))
+            for value, box in below
         )
 
     def _get(self, what, params, tries=5):
@@ -320,3 +331,13 @@ def _box(geometry: str) -> tuple:
     """Left, top, right, bottom of a detection, which comes as a vector tile laid over the image."""
     layers = mapbox_vector_tile.decode(base64.b64decode(geometry), default_options={"y_coord_down": True})
     return shapely.total_bounds([shape(f["geometry"]) for layer in layers.values() for f in layer["features"]])
+
+
+def _middle(box) -> tuple:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _covers(box, other) -> bool:
+    """Whether the middle of the other box lies in this one."""
+    x, y = _middle(other)
+    return bool(box[0] <= x <= box[2] and box[1] <= y <= box[3])
