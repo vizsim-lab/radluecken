@@ -20,8 +20,10 @@ import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 PER_SORT = 6
+WITHOUT_SIGN = 16  # these are the doubtful ones
 ACROSS = 4
 WIDTH, HEIGHT, CAPTION = 560, 340, 62
+PLAIN = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})  # not in the font
 
 
 def main(findings, target):
@@ -33,9 +35,10 @@ def main(findings, target):
     for sort, found in sorted(sorts.items()):
         print(*sort, len(found))
     random.seed(1)
-    chosen = [
-        (sort, *one) for sort in sorted(sorts) for one in random.sample(sorts[sort], min(PER_SORT, len(sorts[sort])))
-    ]
+    chosen = []
+    for sort, found in sorted(sorts.items()):
+        wanted = WITHOUT_SIGN if sort[2] == "-" else PER_SORT
+        chosen += [(sort, *one) for one in random.sample(found, min(wanted, len(found)))]
 
     session = requests.Session()
     session.headers["Authorization"] = f"OAuth {os.environ['MAPILLARY_ACCESS_TOKEN'].strip()}"
@@ -62,7 +65,7 @@ def main(findings, target):
             f"© {name}, Mapillary, CC BY-SA 4.0",
         )
         for i, line in enumerate(lines):
-            draw.text((x + 6, y + HEIGHT + 2 + 19 * i), line[:74], "black", font)
+            draw.text((x + 6, y + HEIGHT + 2 + 19 * i), line.translate(PLAIN)[:74], "black", font)
     sheet.save(target, quality=82)
     print(f"{target}: {len(chosen)} images")
 

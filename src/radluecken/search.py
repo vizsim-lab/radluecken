@@ -98,6 +98,7 @@ def search_box(box, pbf: Path, ids, rides, area, places, as_of: date, min_rides:
     findings.name_places(records, places)
     for record in records:
         record["around"] = findings.surroundings(record, net)
+        record["motorways"] = findings.motorways(record, net)
     return {
         "box": box.key,
         "as_of": as_of.isoformat(),

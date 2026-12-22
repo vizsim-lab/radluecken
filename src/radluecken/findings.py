@@ -340,6 +340,23 @@ def surroundings(record, net: Network, most_m: float = 300.0) -> dict:
     return {"half": round(half), "ways": ways}
 
 
+def motorways(record, net: Network, within_m: float = 60.0) -> list:
+    """Motorways close to where a task needs an image, as lines in degrees.
+
+    Many a gap is a bridge across one, and what a car films below shows nothing of it.
+    """
+    gates = [gate[:2] for side in (record.get("gates") or {}).values() for gate in side]
+    xs, ys = TO_METRES.transform(*np.array([(record["lon"], record["lat"]), *gates]).T)
+    near = shapely.multipoints(np.stack([xs, ys], 1)).buffer(within_m)
+    lines = []
+    for way in np.unique(net.sw[net.tree.query(near, predicate="intersects")]).tolist():
+        if rules.MOTORWAY in (net.fwd[way], net.bwd[way]):
+            cut = shapely.intersection(_way_line(net, way), near)
+            parts = [p for p in getattr(cut, "geoms", [cut]) if p.geom_type == "LineString" and not p.is_empty]
+            lines += [[_degrees(x, y) for x, y in shapely.get_coordinates(p)] for p in parts]
+    return lines
+
+
 def _points(geometry):
     c = geometry["coordinates"]
     return [c] if geometry["type"] == "Point" else c if geometry["type"] == "LineString" else [p for l in c for p in l]

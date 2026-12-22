@@ -13,6 +13,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from itertools import pairwise
 
 import requests
 
@@ -25,6 +26,7 @@ GOOD_M = (3.0, 16.0)  # here it can, and the sign is not above the picture yet
 BEST_M = 9.0
 WORTH_DAYS = 730  # a good distance makes up for this much age
 SIGN_AT_GATE_M = 25.0
+MOTORWAY_M = 15.0  # from the middle of a carriageway, with some metres the position is off
 
 DAY = 86_400_000  # captured_at is in milliseconds
 
@@ -36,7 +38,14 @@ def add_images(records, token: str, workers: int = 8) -> int:
     of_sign = mapillary.of_signs(dict.fromkeys(signs))
 
     def choose(record):
-        return (_of_oneway if record.get("gates") else _of_gap)(record, of_sign, mapillary.around)
+        motorways = record.get("motorways") or []
+
+        def usable(found):
+            return [i for i in found or [] if not (motorways and _from_motorway(i, motorways))]
+
+        of_one = {s["id"]: usable(of_sign.get(s["id"])) for s in _signs(record)}
+        of_kind = _of_oneway if record.get("gates") else _of_gap
+        return of_kind(record, of_one, lambda lon, lat: usable(mapillary.around(lon, lat)))
 
     with ThreadPoolExecutor(workers) as pool:
         for record, images in zip(records, pool.map(choose, records)):
@@ -126,30 +135,53 @@ def _seen(images, lon, lat, look=None, within=60, detected=True) -> list:
     """The images that show a place, each with how good it is for that: (merit, image).
 
     `look` are the directions one may look in to see the front, `within` how far off that may be. When
-    nothing was `detected` in the image, the camera has to point at the place, too.
+    nothing was `detected` in the image, the camera has to point there, too.
     """
     out = []
     for image in images:
-        place = image.get("computed_geometry") or image.get("geometry")
-        if not place:
+        x, y, heading = _camera(image)
+        if x is None:
             continue
-        x, y = place["coordinates"]
         metres = _distance(x, y, lon, lat)
         if metres > FAR_M:
             continue
         pano = bool(image.get("is_pano"))
-        heading = image.get("computed_compass_angle")
-        heading = image.get("compass_angle") if heading is None else heading
         # Closer than two metres the direction to the place means nothing any more.
         towards = _bearing(x, y, lon, lat) if metres >= 2 else None if pano else heading
         if look and towards is not None and min(_apart(towards, d) for d in look) > within:
             continue
-        if not detected and not pano and metres > 6 and (heading is None or _apart(heading, towards) > 40):
-            continue
+        if not detected and not pano:
+            if metres > 6 and (heading is None or _apart(heading, towards) > 40):
+                continue
+            if look and (heading is None or min(_apart(heading, d) for d in look) > 60):
+                continue
         good = GOOD_M[0] <= metres <= GOOD_M[1]
         day = image["captured_at"] // DAY - (0 if good else WORTH_DAYS)
         out.append(((day, -abs(metres - BEST_M), str(image["id"])), image))
     return out
+
+
+def _camera(image) -> tuple:
+    """Where an image was taken and in which direction: (lon, lat, degrees), None for what is not known."""
+    place = image.get("computed_geometry") or image.get("geometry")
+    heading = image.get("computed_compass_angle")
+    heading = image.get("compass_angle") if heading is None else heading
+    return (*(place["coordinates"][:2] if place else (None, None)), heading)
+
+
+def _from_motorway(image, motorways) -> bool:
+    """Taken on a motorway and along it. Someone on a bridge across it looks another way."""
+    lon, lat, heading = _camera(image)
+    if lon is None:
+        return False
+    for line in motorways:
+        for a, b in pairwise(line):
+            along = _bearing(*a, *b)
+            if _aside(lon, lat, a, b) <= MOTORWAY_M and (
+                heading is None or min(_apart(heading, along), _apart(heading, along + 180)) <= 30
+            ):
+                return True
+    return False
 
 
 def _age(image):
@@ -164,6 +196,16 @@ def _entry(image, where, sign=None) -> dict:
 def _distance(lon, lat, to_lon, to_lat) -> float:
     east = (to_lon - lon) * 111_320 * math.cos(math.radians(lat))
     return math.hypot(east, (to_lat - lat) * 111_320)
+
+
+def _aside(lon, lat, a, b) -> float:
+    """Metres from a place to the line from a to b."""
+    wide = 111_320 * math.cos(math.radians(lat))
+    ax, ay, bx, by = (a[0] - lon) * wide, (a[1] - lat) * 111_320, (b[0] - lon) * wide, (b[1] - lat) * 111_320
+    dx, dy = bx - ax, by - ay
+    length = dx * dx + dy * dy
+    part = min(1.0, max(0.0, -(ax * dx + ay * dy) / length)) if length else 0.0
+    return math.hypot(ax + part * dx, ay + part * dy)
 
 
 def _bearing(lon, lat, to_lon, to_lat) -> float:

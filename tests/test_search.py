@@ -256,3 +256,15 @@ def test_the_surroundings_say_where_a_router_may_ride(street):
     assert len(footways) == 1 and footways[0][1] == 0  # narrow and closed
     assert abs(abs(footways[0][4] - footways[0][2]) - 40) <= 1  # 40 m long
     assert all(w[1] == 1 for w in around["ways"] if w[0] == 1)
+
+
+def test_a_motorway_below_a_finding_is_noted(street):
+    street.way([(480, 0), (520, 0)], highway="track", vehicle="agricultural", bridge="yes")
+    street.way([(500, -400), (500, 400)], highway="motorway")
+    street.way([(530, -400), (530, 400)], highway="primary")
+    net = street.net()
+    [record] = findings.from_gaps(gaps.find(net, street.rides())[0], net, TODAY)[0]
+    [line] = findings.motorways(record, net)  # and no more of it than needed
+    south, north = sorted(line, key=lambda p: p[1])
+    assert south == pytest.approx(degrees(500, -60), abs=1e-5)
+    assert north == pytest.approx(degrees(500, 60), abs=1e-5)

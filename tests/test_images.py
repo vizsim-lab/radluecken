@@ -125,6 +125,28 @@ def test_without_a_detected_sign_the_view_into_the_street():
     assert images._of_oneway(oneway(), {}, nothing) == []
 
 
+def test_without_a_detected_sign_the_camera_looks_into_the_street():
+    # Right in front of it one can film sideways, or drive past.
+    def seen(heading):
+        return images._of_oneway(oneway(), {}, lambda lon, lat: [image("in front", 0, 104, heading)])
+
+    assert [i["where"] for i in seen(190)] == ["out"]
+    assert "out" not in [i["where"] for i in seen(100)]
+
+
+def test_nothing_is_seen_from_the_motorway_below(monkeypatch):
+    below, on_the_bridge = image("below", 0, -5, 185), image("on the bridge", -9, 0, 90, captured=YEAR)
+    beside = image("beside", 25, 0, 0)  # a street along the motorway
+    monkeypatch.setattr(images.Mapillary, "around", lambda self, lon, lat: [below, on_the_bridge, beside])
+    monkeypatch.setattr(images.Mapillary, "of_signs", lambda self, ids: {"s": [below]} if ids else {})
+    record = gap(lon=LON, lat=LAT, signs=[], look_at=[sign("250", "s", 2, 2)])
+    images.add_images([record], "MLY|1|a", workers=1)
+    assert [i["id"] for i in record["images"]] == ["below"]
+    record["motorways"] = [[at(0, -60), at(0, 60)]]
+    images.add_images([record], "MLY|1|a", workers=1)
+    assert [(i["id"], i["sign"]) for i in record["images"]] == [("on the bridge", None)]
+
+
 def test_a_gap_shows_the_sign_beside_it():
     record = gap(lon=LON, lat=LAT, signs=[], look_at=[sign("239", "s", 2, 2)])
     [found] = images._of_gap(record, {"s": [image("with the sign", 0, -8)]}, lambda lon, lat: [image("newer", 0, -9)])
