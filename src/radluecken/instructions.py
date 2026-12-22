@@ -272,7 +272,8 @@ WITH_PLATE = {
     "Ist es „Radverkehr im Gegenverkehr“?",
 }
 WITHOUT_PLATE = {
-    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt, damals ohne Schild darunter. Hat sich das geändert?",
+    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt, ohne Schild darunter. Ist das noch so, auch am Schild "
+    "gegenüber?",
     "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter. "
     "Es kommt also auf das andere Ende der Straße an.",
 }

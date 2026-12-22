@@ -69,7 +69,8 @@ oder eine Barriere ist längst weg.
         name="Einbahnstraßen in Deutschland: Radverkehr in Gegenrichtung frei?",
         description="""\
 In diesen Einbahnstraßen sind viele Menschen mit dem Rad auch gegen die Fahrtrichtung gefahren. In OSM steht nichts \
-dazu, ob das erlaubt ist (`oneway:bicycle=*` fehlt). Meist genügt ein Blick auf die Schilder am Ende der Straße.
+dazu, ob das erlaubt ist (`oneway:bicycle=*` fehlt). Meist genügt ein Blick auf die Schilder am Ende der Straße. \
+Nicht jede ist freigegeben: Auch „Kein Fehler“ ist ein gutes Ergebnis.
 
 """
         + _HOW.format(
