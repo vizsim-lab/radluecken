@@ -258,7 +258,10 @@ def from_oneways(table, net: Network, as_of: date):
                 "kinds": [classify.DIRECTION],
                 "lon": lon,
                 "lat": lat,
-                "geometry": _geojson(lines.values()),
+                # Every line runs in the direction of the oneway street, also with oneway=-1.
+                "geometry": _geojson(
+                    line if net.fwd[w] == rules.OPEN else shapely.reverse(line) for w, line in lines.items()
+                ),
                 "rides": int(z.along + z.against),
                 "along": int(z.along),
                 "against": int(z.against),

@@ -1,0 +1,83 @@
+# The website https://vizsim-lab.github.io/radluecken/: all spots on a map, each with a link to its
+# MapRoulette task.
+#
+# Built from the branch "results" and the state of the tasks on MapRoulette (public API, no token):
+# every morning, after an upload, after a change of the page, and by hand. If MapRoulette does not
+# answer, the run fails and the site keeps its last version.
+#
+# Nothing goes online before Settings > Pages > Source "GitHub Actions" is switched on; until then a
+# run only builds.
+name: Website
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - src/radluecken/website.py
+      - .github/workflows/website.yml
+  workflow_run:
+    workflows: [Upload to MapRoulette]
+    types: [completed]
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: results
+          path: data/out
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --locked radluecken website | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Is GitHub Pages switched on?
+        id: pages
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2> /dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Only built::GitHub Pages is off (Settings > Pages > Source: GitHub Actions)."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        if: ${{ steps.pages.outputs.on == 'true' }}
+        with:
+          path: data/website
+
+  deploy:
+    needs: build
+    if: ${{ needs.build.outputs.pages == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -2,6 +2,8 @@
 
 Finds places in Germany where many people rode a bicycle but routers on today's OpenStreetMap network have to go round, and turns them into **MapRoulette tasks**.
 
+**[To the map of all spots →](https://vizsim-lab.github.io/radluecken/)**
+
 The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per street segment and direction. The network is a fresh Geofabrik extract. Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/vizsim/mapillary_trafficsigns).
 
 | Campaign | A task is | Typical fix |
@@ -9,10 +11,10 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no`, if the signs say so |
 
-- **Gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
-- **Oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
+- **MapRoulette challenge for the gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
+- **MapRoulette challenge for the oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
 
-Both were created on 22 December 2026 and are unlisted until `publish`.
+Both were created on 22 December 2026 and stay unlisted until `publish`.
 
 The run of that day (OSM of the day before) tested 3 million points on ridden paths and left **525 gaps**: 267 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 84 of them are on a signed cycle route. Plus **837 oneway streets**. For 971 of the 1,362 spots there is a Mapillary image.
 
@@ -33,6 +35,8 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work), with the scopes `challenges:read` and `challenges:write`, and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
 
+4. **Website:** Actions → *Website* puts the findings on a map, each with a link to its task and whether it is settled. Runs every morning and after an upload. Needs Settings → Pages → Source: GitHub Actions.
+
 High priority goes to spots with a clue that bicycles may pass: a signed cycle route (`route=bicycle`) runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33.
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to the newest image that shows the spot, instead of the Mapillary map. Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
@@ -50,6 +54,7 @@ uv run radluecken run --jobs 2      # 166 boxes; goes on where it stopped
 uv run radluecken tasks             # data/out/tasks_gaps.ndjson, tasks_oneways.ndjson
 uv run radluecken upload gaps       # shows what would happen, --yes does it
 uv run radluecken publish gaps      # the same
+uv run radluecken website           # data/website, for any web server
 ```
 
 The tokens come from the environment or from a git-ignored `config.json`, with the names used in mapillary_trafficsigns: `API_KEY_MAPROULETTE`, `ACCESS_TOKEN`.
@@ -64,15 +69,20 @@ Run the search and the upload again. MapRoulette matches tasks by id, which name
 - an open task whose spot is gone is closed
 - a new spot becomes a new task
 
-The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata, so there is no id to keep.
+The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata. Its number in `campaigns.py` is only for the links on the website.
 
 ## Licences
 
 > [!IMPORTANT]
 > MOVEBIS is **CC BY-NC**, which does not fit the ODbL of OpenStreetMap. So the rides only say *where to look*. A task shows OSM elements, never the line of the rides, and asks mappers to enter only what they see on images or know from being there.
 
-Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, Professur für Rechnernetze und Professur für Verkehrsökologie.
-OSM data © OpenStreetMap contributors, ODbL. Sign detections © Mapillary, CC BY-SA 4.0.
+| Part | Licence |
+| --- | --- |
+| Code | [MIT](LICENSE) |
+| Numbers of rides, in the branch `results`, in the tasks and on the website | MOVEBIS, CC BY-NC: Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, Professur für Rechnernetze und Professur für Verkehrsökologie |
+| OSM elements, geometries and names, outline of Germany | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL |
+| Sign detections and images | © Mapillary, CC BY-SA 4.0 |
+| Fonts in `website/fonts` (Barlow) | [SIL Open Font License](website/fonts/OFL.txt) |
 
 ## What to keep in mind
 
@@ -92,6 +102,7 @@ OSM data © OpenStreetMap contributors, ODbL. Sign detections © Mapillary, CC B
 | `verify`, `evidence` | Valhalla; traffic signs and images |
 | `instructions`, `tasks`, `campaigns` | task texts, GeoJSON for API v3, names of the challenges |
 | `maproulette` | client for API v3 |
+| `website` | the data of the page in `website/` |
 | `regions`, `search`, `cli` | boxes, the run, the commands |
 
 `uv run pytest` runs the tests on a small made-up town, including the whole chain with Valhalla.

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+WEBSITE = "https://vizsim-lab.github.io/radluecken/"
+
 # How the rides must be credited, from the data set's page.
 RIDES = (
     "Fahrtdaten: Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, "
@@ -19,6 +21,10 @@ _HOW = (
 **Wichtig:** Die Fahrten sind nur ein Hinweis, keine Quelle für OSM. Bitte trage nur ein, was auf Bildern zu sehen \
 oder dir vor Ort bekannt ist. Lässt es sich nicht erkennen, überspringe die Aufgabe, statt zu raten.
 
+**Übersicht:** [Karte mit allen Stellen]("""
+    + WEBSITE
+    + """)
+
 """
     + RIDES
 )
@@ -32,7 +38,9 @@ class Campaign:
     comment: str
     hashtag: str  # one per campaign, so their changesets can be told apart
     changeset_source: str = "Mapillary; local knowledge"
-    info_url: str | None = None  # such as the thread in the forum where the campaign was announced
+    info_url: str | None = WEBSITE
+    # Its number on MapRoulette, for the links on the website. An upload finds the challenge without it.
+    challenge: int | None = None
 
     @property
     def changeset_comment(self) -> str:
@@ -55,6 +63,7 @@ oder eine Barriere ist längst weg.
         difficulty="normal",
         comment="Lücke im Radnetz geprüft (Radrouting)",
         hashtag="#missing-bike-link_ridden-routes",
+        challenge=57655,
     ),
     "oneways": Campaign(
         name="Einbahnstraßen in Deutschland: Radverkehr in Gegenrichtung frei?",
@@ -70,5 +79,6 @@ dazu, ob das erlaubt ist (`oneway:bicycle=*` fehlt). Meist genügt ein Blick auf
         difficulty="easy",
         comment="Einbahnstraße: Radverkehr in Gegenrichtung geprüft",
         hashtag="#missing-oneway-bicycle_ridden-routes",
+        challenge=57656,
     ),
 }

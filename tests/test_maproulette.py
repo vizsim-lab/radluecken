@@ -35,7 +35,7 @@ class Server(BaseHTTPRequestHandler):
             state["busy"] -= 1
             return self._answer(503, {"title": "Service Unavailable"}, Retry_After="0")
         if path == "/me":
-            return self._answer(200, {"id": 1, "name": "bicyclett"})
+            return self._answer(200, {"id": 1, "name": "mapper"})
         if path.startswith("/challenges?"):  # one challenge per page
             page = int(path.split("cursor=")[1]) if "cursor=" in path else 0
             more = page + 1 < len(state["challenges"])

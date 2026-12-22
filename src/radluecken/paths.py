@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Germany as one polygon, from vizsim/mapillary_trafficsigns (OSM, ODbL).
 BOUNDARY = ROOT / "resources" / "OSMB-germany.geojson.gz"
 
+WEBSITE = ROOT / "website"  # the page without its data (website.py)
+
 DATA = ROOT / "data"
 RAW = DATA / "raw"
 MOVEBIS_TILES = RAW / "movebis_mlt.pmtiles"

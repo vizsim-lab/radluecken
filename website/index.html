@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radlücken</title>
+<meta name="description" content="Karte mit Stellen in Deutschland, an denen viele Rad gefahren sind, Router auf dem heutigen OpenStreetMap-Netz aber einen Umweg machen. Jede Stelle ist eine MapRoulette-Aufgabe.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2300589c'/%3E%3Cpath d='M4 16h8M20 16h8' stroke='%23fff' stroke-width='5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23d0021b' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Radlücken</h1>
+    <p>Hier sind viele Menschen mit dem Rad gefahren, auf dem heutigen OpenStreetMap-Netz schickt ein Fahrrad-Router sie aber außen herum. Oft fehlt nur eine Kleinigkeit. Such dir eine Stelle aus und prüfe, was dort gilt.</p>
+  </div>
+  <dl id="sums"></dl>
+</header>
+
+<form id="filters" role="search">
+  <label class="search" for="query">Ort, Straße oder Radroute <input id="query" type="search" autocomplete="off"></label>
+  <button type="button" id="toggle" aria-expanded="false" aria-controls="options">Filter</button>
+  <div id="options">
+    <label for="campaign">Challenge <select id="campaign"><option value="">beide</option><option value="0">Lücken</option><option value="1">Einbahnstraßen</option></select></label>
+    <label for="kind">Art <select id="kind"><option value="">alle</option></select></label>
+    <label for="priority">Priorität <select id="priority"><option value="">alle</option><option value="0">hoch</option><option value="1">mittel</option><option value="2">niedrig</option></select></label>
+    <label for="state">Stand <select id="state"><option value="open">offen</option><option value="done">erledigt</option><option value="">alle</option></select></label>
+    <label for="route"><input id="route" type="checkbox"> auf einer Radroute</label>
+    <label for="image"><input id="image" type="checkbox"> mit Mapillary-Bild</label>
+  </div>
+  <output id="hits">Lädt …</output>
+</form>
+
+<main>
+  <div id="overview">
+    <div id="map">
+      <canvas id="germany" role="img" aria-label="Deutschlandkarte mit allen Stellen"></canvas>
+      <div id="zoom">
+        <button id="in" aria-label="Hineinzoomen">+</button>
+        <button id="out" aria-label="Herauszoomen">−</button>
+        <button id="all" aria-label="Ganz Deutschland zeigen">⤢</button>
+      </div>
+      <div id="legend"><span class="gap">Lücke</span><span class="oneway">Einbahnstraße</span><span class="done" hidden>erledigt</span></div>
+    </div>
+    <ol id="list" aria-label="Stellen"></ol>
+  </div>
+
+  <section id="detail" aria-live="polite">
+    <div id="title">
+      <h2 id="where">Wähle eine Stelle</h2>
+      <button id="previous" aria-label="Vorige Stelle">←</button>
+      <button id="next" aria-label="Nächste Stelle">→</button>
+    </div>
+    <p id="action" hidden><a id="open" target="_blank" rel="noopener"></a> <span id="stand"></span></p>
+    <canvas id="sketch" role="img" aria-label="Wege rund um die Stelle"></canvas>
+    <div id="key"><span><i></i>Router fahren hier</span><span><i class="closed"></i>für Router gesperrt</span><span><i class="lead"></i>darum geht es</span><span><i class="ends"></i>zwischen diesen Punkten geprüft</span><span id="scale"></span></div>
+    <div id="task"></div>
+  </section>
+</main>
+
+<section id="about">
+  <div>
+    <h2>So machst du mit</h2>
+    <p>Du brauchst ein Konto bei OpenStreetMap. Öffne eine Stelle auf MapRoulette, sieh dir Bild und Schilder an und trage ein, was dort gilt. Ist nichts zu erkennen, überspringe die Aufgabe, statt zu raten. Wer die Stelle kennt, hilft am meisten.</p>
+    <p>Alle Aufgaben auf MapRoulette: <span id="challenges"></span></p>
+  </div>
+  <div>
+    <h2>Woher die Stellen kommen</h2>
+    <p>Grundlage sind Radfahrten aus STADTRADELN, im Projekt MOVEBIS bis 2020 aufgezeichnet und je Straßenabschnitt gezählt. Ein Skript prüft, ob man die gefahrenen Wege auf dem heutigen Netz noch entlangkommt. Übrig bleiben Stellen, an denen auch der Router Valhalla einen Umweg macht, und Einbahnstraßen, in denen viele gegen die Richtung gefahren sind.</p>
+    <p>Die Fahrten zeigen nur, wo sich das Nachsehen lohnt. Sie sind keine Quelle für OpenStreetMap.</p>
+  </div>
+</section>
+
+<footer>
+  <p>Karte: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL), Stand <span id="osm">…</span>. Fahrten: Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, Professur für Rechnernetze und Professur für Verkehrsökologie (MOVEBIS, CC BY-NC). Erkannte Verkehrszeichen: © <a href="https://www.mapillary.com">Mapillary</a> (CC BY-SA 4.0).</p>
+  <p><a href="https://github.com/vizsim-lab/radluecken">Code und Daten auf GitHub</a></p>
+</footer>
+</body>
+</html>

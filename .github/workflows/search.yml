@@ -143,6 +143,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/results"
           cp data/out/findings.json data/out/tasks_*.ndjson "$RUNNER_TEMP/results/"
+          cp resources/results-README.md "$RUNNER_TEMP/results/README.md"
           cd "$RUNNER_TEMP/results"
           git init -q -b results
           git config user.name "github-actions[bot]"

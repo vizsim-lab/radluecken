@@ -3,6 +3,8 @@ name = "radluecken"
 version = "0.1.0"
 description = "Finds places in Germany where people ride a bicycle but routers on today's OpenStreetMap cannot, and turns them into MapRoulette tasks"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "numba>=0.62",

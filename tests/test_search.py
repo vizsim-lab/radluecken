@@ -175,6 +175,14 @@ def test_rides_against_a_oneway_street(world):
     assert r["route"]["start"] == pytest.approx(degrees(300, 0), abs=2e-6)
 
 
+@pytest.mark.parametrize(("oneway_tag", "first"), [("yes", (0, 0)), ("-1", (300, 0))])
+def test_the_line_runs_in_the_direction_of_the_street(world, oneway_tag, first):
+    world.way([(0, 0), (300, 0)], highway="residential", oneway=oneway_tag)
+    world.ride([(0, 0), (300, 0)], there=60, back=60)
+    [r] = oneways(world)
+    assert r["geometry"]["coordinates"][0] == pytest.approx(degrees(*first), abs=2e-6)
+
+
 @pytest.mark.parametrize("tags", [{"oneway__bicycle": "no"}, {"oneway__bicycle": "yes"}, {"cycleway": "opposite"}])
 def test_nothing_to_ask_when_it_is_mapped(world, tags):
     world.way([(0, 0), (300, 0)], highway="residential", oneway="yes", **tags)

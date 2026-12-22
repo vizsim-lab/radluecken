@@ -1,4 +1,4 @@
-"""Command line: fetch, run, tasks, upload, publish."""
+"""Command line: fetch, run, tasks, upload, publish, website."""
 
 from __future__ import annotations
 
@@ -58,6 +58,12 @@ def main(argv=None) -> int:
             p.add_argument("--file", type=Path)
             p.add_argument("--force", action="store_true", help="also when most open tasks would be closed")
         p.set_defaults(run=upload if name == "upload" else publish)
+
+    p = commands.add_parser("website", help="build the website from the findings and the tasks on MapRoulette")
+    p.add_argument("--findings", type=Path, default=paths.OUT / "findings.json")
+    p.add_argument("--out", type=Path, default=paths.DATA / "website")
+    p.add_argument("--offline", action="store_true", help="do not ask MapRoulette, so no spot links to its task")
+    p.set_defaults(run=website_)
 
     args = parser.parse_args(argv)
     return args.run(args) or 0
@@ -232,6 +238,8 @@ def upload(args):
         print("  nothing uploaded yet, --yes does it")
         return 0
     challenge = client.update(challenge["id"], settings) if challenge else client.create(args.campaign, settings)
+    if challenge["id"] != settings.challenge:
+        print(f"  the website links to {settings.challenge}: put {challenge['id']} into campaigns.py")
     result = client.put_tasks(challenge["id"], features)
     print("  " + ", ".join(f"{n} {what}" for what, n in result.items()))
     print(f"  {maproulette.link(challenge['id'])}")
@@ -255,6 +263,27 @@ def publish(args):
         print("  public now")
     elif challenge["visibility"] != "public":
         print("  --yes makes it public")
+    return 0
+
+
+# --- website ----------------------------------------------------------------
+
+
+def website_(args):
+    from datetime import UTC, datetime
+
+    from radluecken import website
+
+    records = json.loads(args.findings.read_text(encoding="utf-8"))["records"]
+    states = None
+    if not args.offline:
+        states = {}
+        for settings in CAMPAIGNS.values():
+            if settings.challenge:
+                states |= website.ask_maproulette(settings.challenge)
+    spots = website.build(records, args.out, states, None if args.offline else datetime.now(UTC).date())
+    settled = sum(s["state"] != "open" for s in spots)
+    print(f"{args.out}: {len(spots)} of {len(records)} spots, {settled} of them settled")
     return 0
 
 
