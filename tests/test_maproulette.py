@@ -12,7 +12,7 @@ from radluecken import cli, tasks
 from radluecken.campaigns import CAMPAIGNS
 from radluecken.maproulette import MARK, ApiError, Client, shrinks
 
-TOKEN = "mrt_test"
+TOKEN = "mrt_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg27X3i3"  # from the tests of the server
 
 
 class Server(BaseHTTPRequestHandler):
@@ -104,7 +104,10 @@ def test_errors_say_what_the_server_says(server):
     with pytest.raises(ApiError, match="use way/1"):
         client.put_tasks(1, [FEATURES[0] | {"id": "w1"}])
     with pytest.raises(ApiError, match="settings/tokens"):
-        Client("mrt_wrong", server.base).me()
+        client.session.headers["Authorization"] = "Bearer revoked"
+        client.me()
+    with pytest.raises(ValueError, match="not copied completely"):
+        Client(TOKEN[:-1], server.base)
     with pytest.raises(ValueError, match="no token for API v3"):
         Client("MLY|1|a", server.base)
 

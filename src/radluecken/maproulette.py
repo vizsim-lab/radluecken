@@ -15,6 +15,7 @@ from __future__ import annotations
 import gzip
 import json
 import time
+import zlib
 
 import requests
 
@@ -37,14 +38,26 @@ class ApiError(RuntimeError):
         for e in (problem.get("errors") or [])[:10]:
             text += f"\n  {json.dumps(e, ensure_ascii=False)}"
         if self.status == 401:
-            text += "\n  The token must be one for API v3 (mrt_...): https://maproulette.org/settings/tokens"
+            text += "\n  The token is complete, but revoked or expired: https://maproulette.org/settings/tokens"
         super().__init__(text)
+
+
+def complete(token: str) -> bool:
+    """Whether the checksum at the end of a token fits: CRC32 of the rest, in base 62."""
+    digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    rest, number, checksum = token[:-6], zlib.crc32(token[:-6].encode()), ""
+    for _ in range(6):
+        number, digit = divmod(number, 62)
+        checksum = digits[digit] + checksum
+    return len(token) == 53 and rest + checksum == token
 
 
 class Client:
     def __init__(self, token: str, base: str = BASE):
         if not token.startswith("mrt_"):  # never send a token meant for someone else
             raise ValueError("MAPROULETTE_API_KEY is no token for API v3: those start with mrt_")
+        if not complete(token):
+            raise ValueError(f"MAPROULETTE_API_KEY was not copied completely ({len(token)} characters, it needs 53)")
         self.base = base.rstrip("/")
         self.session = requests.Session()
         self.session.headers["Authorization"] = f"Bearer {token}"
