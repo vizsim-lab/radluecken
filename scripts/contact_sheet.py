@@ -4,12 +4,12 @@
 # ///
 """Some of the images the tasks link to on two sheets, to judge by eye.
 
-    uv run --script scripts/contact_sheet.py data/out/findings.json data/out [16]
+    uv run --script scripts/contact_sheet.py data/out/findings.json data/out
 
-samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap. The
-number says how many of a sort without a sign. signs.jpg shows signs close up: at the ends of the oneway
-streets, first those with a plate below, then those without. There no plate for bicycles should be seen,
-because "no entry" without one means no task. Or at the entrances of farm tracks, by number.
+samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
+signs.jpg shows signs close up: at the ends of the oneway streets, first those with a plate below, then
+those without. There no plate for bicycles should be seen, because "no entry" without one means no task.
+Or the signs at farm tracks, by number.
 Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
 says.
 """
@@ -48,7 +48,7 @@ PLATE = {True: "+plate ", False: "alone ", None: ""}
 PLAIN = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})  # not in the font
 
 
-def main(findings, folder, without_sign=WITHOUT_SIGN):
+def main(findings, folder):
     records = json.loads(Path(findings).read_text(encoding="utf-8"))["records"]
     found = [(record, image) for record in records for image in record.get("images") or []]
     random.seed(1)
@@ -61,7 +61,7 @@ def main(findings, folder, without_sign=WITHOUT_SIGN):
     chosen = []
     for sort, some in sorted(sorts.items()):
         print(*sort, len(some))
-        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else int(without_sign)))
+        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else WITHOUT_SIGN))
     _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
 
     chosen = []
@@ -69,7 +69,9 @@ def main(findings, folder, without_sign=WITHOUT_SIGN):
         some = [(r, i) for r, i in found if (i["sign"] or "").startswith(number) and i.get("below") is plate]
         print("plate below" if plate else "nothing below", number, len(some))
         chosen += some
-    chosen += sorted(((r, i) for r, i in found if i["sign"] and i["where"] == "entrance"), key=lambda f: f[1]["sign"])
+    chosen += sorted(
+        ((r, i) for r, i in found if i["sign"] and i["where"] in ("entrance", "way")), key=lambda f: f[1]["sign"]
+    )
     _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=80)
 
 

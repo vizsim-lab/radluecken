@@ -62,7 +62,8 @@ jobs:
             uv run --locked radluecken farm-tracks --known data/last/findings.json
             uv run --locked radluecken tasks --findings data/out/farm_tracks.json --out cycle_routes/farm_tracks
             echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY" cycle_routes/farm_tracks/log.txt
+          } | tee cycle_routes/farm_tracks/log.txt
+          cat cycle_routes/farm_tracks/log.txt >> "$GITHUB_STEP_SUMMARY"
         env:
           # Optional: with it every task links to the newest images instead of the Mapillary map.
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
@@ -70,8 +71,7 @@ jobs:
         # Only to judge the choice by eye, so it may fail.
         continue-on-error: true
         run: |
-          uv run --script scripts/contact_sheet.py cycle_routes/farm_tracks/findings.json cycle_routes/farm_tracks 48 \
-            | tee -a cycle_routes/farm_tracks/log.txt
+          uv run --script scripts/contact_sheet.py cycle_routes/farm_tracks/findings.json cycle_routes/farm_tracks
         env:
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
       - name: Keep the result on this branch

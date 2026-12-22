@@ -10,6 +10,7 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | --- | --- | --- |
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no`, if the signs say so |
+| `farm_tracks` | a farm track that a signed cycle route follows and OSM closes to bicycles, where the sign is known ([more](#farm-tracks-on-cycle-routes)) | `motor_vehicle=agricultural` instead of `vehicle=agricultural` |
 
 - **MapRoulette challenge for the gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
 - **MapRoulette challenge for the oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
@@ -28,6 +29,19 @@ The run of that day (OSM of the day before) tested 3 million points on ridden pa
 6. **Second opinion.** Valhalla, built from the same extract, has to take a detour as well. The task links to that route on openstreetmap.org.
 
 Matching ways one to one does not work: the rides were snapped to the OSM network of about 2020, and only a quarter of the ridden segments in Berlin still lies on identical nodes.
+
+## Farm tracks on cycle routes
+
+This campaign works without rides, only with OSM and Mapillary. A way cannot be signposted for bicycles and closed to them, so one of the two is wrong, or the sign is. What decides is whether “no vehicles” (250) or “no motor vehicles” (260) hangs at the entrance.
+
+1. **Search.** All ways of the relations `route=bicycle` that `vehicle=*` or `access=*` closes for agriculture or forestry; ways in a row are one spot. Left out are those with a sign DE:250 in OSM, with a note that explains the closure, and those a gap asks about already.
+2. **Entrances.** The ends of the spot and the places where a street meets it, each with the direction in which one looks at the sign.
+3. **Evidence** from [data.vizsim.de](https://data.vizsim.de/): the traffic signs that Mapillary detected at an entrance or right beside the way, and whether it has images of the way itself.
+4. **A task only where a sign is known**, from Mapillary or from `traffic_sign=*`. In the first run that was one out of seven. Images alone do not help: where no sign was detected, hardly any image shows one (one of 48 looked at). Of 115 detected signs all were read right.
+
+High priority goes to signs that let bicycles in, medium to “no vehicles”, where a plate for bicycles may hang below.
+
+The workflow *Farm tracks on cycle routes* writes the result to `cycle_routes/farm_tracks/`. *Upload to MapRoulette* takes it from there.
 
 ## Run it on GitHub
 
@@ -101,9 +115,9 @@ The upload stops when it would close more than half of the open tasks. The chall
 | --- | --- |
 | `rules` | which way may a router use, and if not, why |
 | `network`, `rides`, `routing` | OSM and MOVEBIS as arrays, shortest paths (numba) |
-| `gaps`, `oneway` | the two searches |
+| `gaps`, `oneway`, `cycle_routes` | the three searches |
 | `classify`, `findings` | question for a mapper or mapped on purpose; records |
-| `verify`, `evidence`, `images` | Valhalla; traffic signs; Mapillary images |
+| `verify`, `evidence`, `images` | Valhalla; traffic signs and coverage; Mapillary images |
 | `instructions`, `tasks`, `campaigns` | task texts, GeoJSON for API v3, names of the challenges |
 | `maproulette` | client for API v3 |
 | `website` | the data of the page in `website/` |
