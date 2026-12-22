@@ -1,0 +1,39 @@
+columns ['osm_id', 'mapillary_coverage']
+['3996955', 'pano']
+['1194039425', 'pano']
+['1194108547', 'pano']
+1995549 rows Counter({'regular': 1391358, 'pano': 604191})
+('closed', 'access') {'spots': 401, 'some': 88, 'half': 85, 'pano': 31}
+('closed', 'crossing') {'spots': 287, 'some': 162, 'half': 157, 'pano': 58}
+('closed', 'dismount') {'spots': 886, 'some': 367, 'half': 332, 'pano': 153}
+('closed', 'farm track') {'spots': 1287, 'some': 234, 'half': 212, 'pano': 120}
+('closed', 'footway') {'spots': 2070, 'some': 663, 'half': 618, 'pano': 272}
+('closed', 'forbidden') {'spots': 288, 'some': 92, 'half': 88, 'pano': 30}
+('closed', 'hours') {'spots': 38, 'some': 8, 'half': 6, 'pano': 2}
+('closed', 'motorway') {'spots': 6, 'some': 5, 'half': 5, 'pano': 2}
+('closed', 'no_way') {'spots': 127, 'some': 1, 'half': 1, 'pano': 1}
+('closed', 'old closure') {'spots': 139, 'some': 30, 'half': 30, 'pano': 10}
+('closed', 'oneway') {'spots': 161, 'some': 91, 'half': 86, 'pano': 31}
+('closed', 'steps') {'spots': 241, 'some': 69, 'half': 68, 'pano': 31}
+('closed', 'use_sidepath') {'spots': 1138, 'some': 653, 'half': 628, 'pano': 157}
+('closed', 'works') {'spots': 410, 'some': 142, 'half': 127, 'pano': 53}
+('no_path', 'no task') {'spots': 1748, 'some': 935, 'half': 901, 'pano': 236}
+('no_path', 'task') {'spots': 5631, 'some': 2545, 'half': 2414, 'pano': 592}
+('on_road', 'no task') {'spots': 3257, 'some': 1824, 'half': 1763, 'pano': 579}
+('on_road', 'task') {'spots': 1235, 'some': 721, 'half': 699, 'pano': 155}
+2214 ways, 2214 found
+Counter({0: 104298, 1: 10691, 2: 1417}) 2.8 MB
+geometry: binary
+  -- field metadata --
+  ARROW:extension:name: 'geoarrow.wkb'
+  ARROW:extension:metadata: '{"crs": {"$schema": "https://proj.org/schema' + 1498
+first_seen_at: string
+id: int64
+last_seen_at: string
+value: string
+tile_x: int64
+tile_y: int64
+-- schema metadata --
+pandas: '{"index_columns": [], "column_indexes": [], "columns": [{"name":' + 868
+geo: '{"primary_column": "geometry", "columns": {"geometry": {"encoding":' + 1400
+3208 signs [('information--general-directions--g1', 466), ('regulatory--yield--g1', 271), ('regulatory--priority-road--g1', 267), ('regulatory--road-closed-to-vehicles--g3', 216), ('warning--other-danger--g1', 123), ('regulatory--keep-right--g1', 120), ('regulatory--no-motor-vehicles--g1', 104), ('regulatory--maximum-speed-limit-80--g1', 87), ('regulatory--no-entry--g1', 81), ('regulatory--maximum-speed-limit-70--g1', 80), ('regulatory--shared-path-pedestrians-and-bicycles--g1', 76), ('regulatory--no-overtaking--g1', 62), ('regulatory--maximum-speed-limit-100--g1', 60), ('regulatory--maximum-speed-limit-30--g1', 57), ('warning--roadworks--g1', 55), ('regulatory--maximum-speed-limit-50--g1', 55), ('regulatory--no-overtaking-by-heavy-goods-vehicles--g1', 51), ('regulatory--no-stopping--g1', 50), ('regulatory--stop--g1', 41), ('regulatory--go-straight--g1', 36), ('complementary--distance--g2', 32), ('regulatory--texts-three-lines--g1', 30), ('warning--bicycles-crossing--g1', 28), ('regulatory--maximum-speed-limit-60--g1', 27), ('warning--slippery-road-surface--g1', 23), ('warning--wild-animals--g1', 23), ('warning--uneven-road--g1', 22), ('regulatory--roundabout--g1', 22), ('information--parking--g1', 21), ('regulatory--no-parking--g1', 21), ('regulatory--pedestrians-only--g1', 21), ('information--bus-stop--g1', 21), ('regulatory--maximum-speed-limit-120--g1', 20), ('complementary--distance--g1', 20), ('regulatory--bicycles-only--g1', 18), ('regulatory--weight-limit--g1', 18), ('warning--crossroads--g1', 16), ('regulatory--turn-right-ahead--g1', 16), ('information--motorway-exit-ahead--g2', 16), ('regulatory--no-heavy-goods-vehicles--g1', 14), ('regulatory--speed-limit-zone--g1', 13), ('regulatory--end-of-prohibition--g1', 13), ('complementary--trucks-buses-trailers--g1', 13), ('complementary--except-bicycles--g1', 13), ('regulatory--texts-two-lines--g1', 12), ('information--parking--g5', 11), ('regulatory--maximum-speed-limit-10--g1', 11), ('warning--railroad-crossing-without-barriers--g1', 11), ('regulatory--height-limit--g1', 10), ('warning--children--g1', 10), ('warning--traffic-signals--g1', 10), ('information--end-of-built-up-area--g3', 9), ('information--dead-end--g1', 9), ('warning--curve-right--g1', 9), ('warning--wild-animals--g6', 9), ('information--end-of-motorway--g1', 8), ('information--motorway--g1', 7), ('information--motorway-exit-ahead--g1', 7), ('warning--railroad-crossing--g4', 7), ('information--motorway-exit-ahead--g3', 7)]
