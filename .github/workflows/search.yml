@@ -139,10 +139,10 @@ jobs:
           FINDINGS: ${{ inputs.only_tasks && '--findings data/last/findings.json' || '' }}
           # Optional: with it every task links to the newest image instead of the Mapillary map.
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
-      - name: A sheet of sample images
+      - name: Two sheets of sample images
         # Only to judge the choice by eye, so it may fail.
         continue-on-error: true
-        run: uv run --script scripts/contact_sheet.py data/out/findings.json data/out/samples.jpg
+        run: uv run --script scripts/contact_sheet.py data/out/findings.json data/out
         env:
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
       - name: Put them on the branch "results"
@@ -150,7 +150,7 @@ jobs:
           mkdir "$RUNNER_TEMP/results"
           cp data/out/findings.json data/out/tasks_*.ndjson "$RUNNER_TEMP/results/"
           cp resources/results-README.md "$RUNNER_TEMP/results/README.md"
-          cp data/out/samples.jpg "$RUNNER_TEMP/results/" || true
+          cp data/out/samples.jpg data/out/signs.jpg "$RUNNER_TEMP/results/" || true
           cd "$RUNNER_TEMP/results"
           git init -q -b results
           git config user.name "github-actions[bot]"

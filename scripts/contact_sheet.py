@@ -1,73 +1,128 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pillow>=11", "requests>=2.32"]
+# dependencies = ["mapbox-vector-tile>=2.1", "pillow>=11", "requests>=2.32"]
 # ///
-"""Some of the images the tasks link to on one sheet, to judge the choice by eye.
+"""Some of the images the tasks link to on two sheets, to judge by eye.
 
-    uv run --script scripts/contact_sheet.py data/out/findings.json samples.jpg
+    uv run --script scripts/contact_sheet.py data/out/findings.json data/out
 
-Takes a few of every sort: which end of a street, with which sign, or the spot of a gap. Needs
-MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption says.
+samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
+signs.jpg shows signs of oneway streets close up. What hangs below them says how many of the tasks
+will end with an edit. Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors,
+CC BY-SA 4.0, as each caption says.
 """
 
+import base64
 import io
 import json
 import os
 import random
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import mapbox_vector_tile
 import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-PER_SORT = 6
+OF_A_SORT = 6
 WITHOUT_SIGN = 16  # these are the doubtful ones
-ACROSS = 4
-WIDTH, HEIGHT, CAPTION = 560, 340, 62
+CLOSE_UP = {"267": 64, "220-10": 16, "220-20": 16}
+CLASS = {
+    "267": "regulatory--no-entry--",
+    "220-10": "regulatory--one-way-left--",
+    "220-20": "regulatory--one-way-right--",
+}
 PLAIN = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})  # not in the font
 
 
-def main(findings, target):
-    records = json.load(open(findings, encoding="utf-8"))["records"]
-    sorts = {}
-    for record in records:
-        for image in record.get("images") or []:
-            sorts.setdefault((record["campaign"], image["where"], image["sign"] or "-"), []).append((record, image))
-    for sort, found in sorted(sorts.items()):
-        print(*sort, len(found))
+def main(findings, folder):
+    records = json.loads(Path(findings).read_text(encoding="utf-8"))["records"]
+    found = [(record, image) for record in records for image in record.get("images") or []]
     random.seed(1)
-    chosen = []
-    for sort, found in sorted(sorts.items()):
-        wanted = WITHOUT_SIGN if sort[2] == "-" else PER_SORT
-        chosen += [(sort, *one) for one in random.sample(found, min(wanted, len(found)))]
-
     session = requests.Session()
     session.headers["Authorization"] = f"OAuth {os.environ['MAPILLARY_ACCESS_TOKEN'].strip()}"
-    rows = -(-len(chosen) // ACROSS)
-    sheet = Image.new("RGB", (ACROSS * WIDTH, rows * (HEIGHT + CAPTION)), "white")
-    draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(15)
-    for n, (sort, record, image) in enumerate(chosen):
-        x, y = n % ACROSS * WIDTH, n // ACROSS * (HEIGHT + CAPTION)
-        answer = session.get(
-            f"https://graph.mapillary.com/{image['id']}",
-            params={"fields": "thumb_1024_url,creator{username}"},
-            timeout=60,
-        ).json()
-        url, name = answer.get("thumb_1024_url"), (answer.get("creator") or {}).get("username", "?")
-        if url:
-            picture = Image.open(io.BytesIO(requests.get(url, timeout=60).content)).convert("RGB")
-            picture = ImageOps.contain(picture, (WIDTH - 6, HEIGHT))
-            sheet.paste(picture, (x + (WIDTH - picture.width) // 2, y + (HEIGHT - picture.height) // 2))
-        else:
-            draw.text((x + 10, y + 150), "no picture from the API", "red", font)
-        lines = (
-            f"{' '.join(sort[1:])} | {image['date']} | {record.get('place') or ''}",
-            f"{record['id']}  image {image['id']}",
-            f"© {name}, Mapillary, CC BY-SA 4.0",
-        )
-        for i, line in enumerate(lines):
-            draw.text((x + 6, y + HEIGHT + 2 + 19 * i), line.translate(PLAIN)[:74], "black", font)
-    sheet.save(target, quality=82)
-    print(f"{target}: {len(chosen)} images")
+
+    sorts = {}
+    for record, image in found:
+        sorts.setdefault((record["campaign"], image["where"], image["sign"] or "-"), []).append((record, image))
+    chosen = []
+    for sort, some in sorted(sorts.items()):
+        print(*sort, len(some))
+        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else WITHOUT_SIGN))
+    _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
+
+    chosen = []
+    for number, wanted in CLOSE_UP.items():
+        some = [(r, i) for r, i in found if r["campaign"] == "oneways" and i["sign"] == number]
+        chosen += random.sample(some, min(len(some), wanted))
+    _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=85)
+
+
+def _ask(session, what, fields):
+    r = session.get(f"https://graph.mapillary.com/{what}", params={"fields": fields}, timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
+def _picture(url):
+    return Image.open(io.BytesIO(requests.get(url, timeout=120).content)).convert("RGB")
+
+
+def _whole(session, image):
+    answer = _ask(session, image["id"], "thumb_1024_url,creator{username}")
+    return _picture(answer["thumb_1024_url"]), answer
+
+
+def _close_up(session, image):
+    """The largest sign of this kind in the image and what hangs below it."""
+    answer = _ask(session, image["id"], "thumb_original_url,creator{username}")
+    boxes = []
+    for detection in _ask(session, f"{image['id']}/detections", "value,geometry")["data"]:
+        if detection["value"].startswith(CLASS[image["sign"]]):
+            tile = base64.b64decode(detection["geometry"])
+            for layer in mapbox_vector_tile.decode(tile, default_options={"y_coord_down": True}).values():
+                for feature in layer["features"]:
+                    xs, ys = zip(*feature["geometry"]["coordinates"][0])
+                    boxes.append([v / layer["extent"] for v in (min(xs), min(ys), max(xs), max(ys))])
+    left, top, right, bottom = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    picture = _picture(answer["thumb_original_url"])
+    wide = max((right - left) * picture.width, (bottom - top) * picture.height)
+    middle, top = (left + right) / 2 * picture.width, top * picture.height
+    cut = (middle - 1.1 * wide, top - 0.4 * wide, middle + 1.1 * wide, top + 2.9 * wide)
+    return picture.crop([round(v) for v in cut]), answer
+
+
+def _sheet(chosen, load, across, size):
+    """The chosen images with their captions, `across` in a row."""
+    (width, height), caption = size, 62
+    sheet = Image.new("RGB", (across * width, -(-len(chosen) // across) * (height + caption)), "white")
+    draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(15 if width > 400 else 12)
+
+    def try_to(one):
+        try:
+            return load(one[1])
+        except (requests.RequestException, OSError, KeyError, ValueError) as e:
+            return None, {"error": type(e).__name__}
+
+    with ThreadPoolExecutor(8) as pool:
+        for n, ((record, image), (picture, answer)) in enumerate(zip(chosen, pool.map(try_to, chosen))):
+            x, y = n % across * width, n // across * (height + caption)
+            if picture:
+                picture = ImageOps.contain(picture, (width - 6, height))
+                sheet.paste(picture, (x + (width - picture.width) // 2, y + (height - picture.height) // 2))
+            else:
+                draw.text((x + 10, y + height // 2), f"no picture: {answer['error']}", "red", font)
+            name = (answer.get("creator") or {}).get("username", "?")
+            lines = (
+                f"{n + 1} | {image['where']} {image['sign'] or '-'} | {image['date']} | {record.get('place') or ''}",
+                f"{record['id']}  {image['id']}",
+                f"© {name}, Mapillary, CC BY-SA 4.0",
+            )
+            for i, line in enumerate(lines):
+                draw.text((x + 6, y + height + 2 + 19 * i), line.translate(PLAIN)[: width // 7], "black", font)
+    print(f"{len(chosen)} images on a sheet")
+    return sheet
 
 
 if __name__ == "__main__":
