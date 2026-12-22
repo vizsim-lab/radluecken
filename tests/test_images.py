@@ -1,7 +1,9 @@
 """A street that leads north, seen from everywhere around it."""
 
+import base64
 import math
 
+import mapbox_vector_tile
 import pytest
 from records import gap, street
 
@@ -86,6 +88,11 @@ def nothing(lon, lat):
     return []
 
 
+def unknown(image, number):
+    """What hangs below a sign when Mapillary does not find it in the image."""
+    return None
+
+
 def test_one_image_of_each_end():
     record = oneway(look_at=[sign("267", "end", 4, 98), sign("220-20", "begin", 5, 3), sign("267", "other", 6, 103)])
     of_sign = {
@@ -93,7 +100,7 @@ def test_one_image_of_each_end():
         "begin": [image("shows the arrow", 15, 0, 275)],
         "other": [image("the street across", -8, 104, 95)],
     }
-    assert images._of_oneway(record, of_sign, nothing) == [
+    assert images._of_oneway(record, of_sign, nothing, unknown) == [
         {"id": "shows no entry", "date": "1979-12-30", "sign": "267", "where": "out"},
         {"id": "shows the arrow", "date": "1979-12-30", "sign": "220-20", "where": "in"},
     ]
@@ -102,12 +109,36 @@ def test_one_image_of_each_end():
 def test_a_plate_for_bicycles_comes_first():
     no_entry = {"end": [image("no entry", 0, 110, 170)]}
     record = oneway(signs=[sign("1000-33", "plate", 5, 3)], look_at=[sign("267", "end", 4, 98)])
-    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 15, 0, 275)]}, nothing)
+    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 15, 0, 275)]}, nothing, unknown)
     assert [(i["id"], i["where"]) for i in found] == [("plate", "in"), ("no entry", "out")]
     # One in the middle of the street is worth a look, even if it may be about something else.
     record = oneway(signs=[sign("1022-10", "plate", 5, 50)], look_at=[sign("267", "end", 4, 98)])
-    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 0, 40)]}, nothing)
+    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 0, 40)]}, nothing, unknown)
     assert [(i["id"], i["where"]) for i in found] == [("plate", "street"), ("no entry", "out")]
+
+
+def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it():
+    left, right = sign("267", "left", -4, 98), sign("267", "right", 4, 98)
+    of_sign = {
+        "left": [
+            image(f"left {n}", 0, 100 + m, 180, captured=n * YEAR) for n, m in ((9, 10), (8, 11), (7, 12), (6, 13))
+        ],
+        "right": [image("right 5", 0, 110, 180, captured=5 * YEAR)],
+    }
+
+    def end(*with_plate, not_there=()):
+        def plate_below(image, number):
+            return None if image in not_there else image in with_plate
+
+        [found] = images._of_oneway(oneway(look_at=[left, right]), of_sign, nothing, plate_below)
+        return found["id"], found.get("below")
+
+    assert end() == ("left 9", False)
+    assert end("left 8") == ("left 9", False)  # one out of three may be wrong
+    assert end("left 8", "left 7") == ("left 8", True)
+    assert end("left 6") == ("left 9", False)  # older ones are not asked
+    assert end("right 5") == ("right 5", True)  # it hangs on one side of the street only
+    assert end(not_there=("left 9", "left 8", "left 7", "right 5")) == ("left 9", None)
 
 
 def test_without_a_detected_sign_the_view_into_the_street():
@@ -117,18 +148,18 @@ def test_without_a_detected_sign_the_view_into_the_street():
         asked.append((lon, lat))
         return [image("into the street", 0, 112, 180), image("out of it", 0, 92, 0), image("in the middle", 0, 45)]
 
-    [found] = images._of_oneway(oneway(), {}, around)
+    [found] = images._of_oneway(oneway(), {}, around, unknown)
     assert (found["id"], found["sign"], found["where"]) == ("into the street", None, "out")
     assert asked == [tuple(at(0, 100)), tuple(at())]
-    [found] = images._of_oneway(oneway(), {}, lambda lon, lat: [image("in the middle", 0, 45)])
+    [found] = images._of_oneway(oneway(), {}, lambda lon, lat: [image("in the middle", 0, 45)], unknown)
     assert (found["id"], found["where"]) == ("in the middle", "street")
-    assert images._of_oneway(oneway(), {}, nothing) == []
+    assert images._of_oneway(oneway(), {}, nothing, unknown) == []
 
 
 def test_without_a_detected_sign_the_camera_looks_into_the_street():
     # Right in front of it one can film sideways, or drive past.
     def seen(heading):
-        return images._of_oneway(oneway(), {}, lambda lon, lat: [image("in front", 0, 104, heading)])
+        return images._of_oneway(oneway(), {}, lambda lon, lat: [image("in front", 0, 104, heading)], unknown)
 
     assert [i["where"] for i in seen(190)] == ["out"]
     assert "out" not in [i["where"] for i in seen(100)]
@@ -191,6 +222,36 @@ def test_a_sign_that_is_gone_does_not_spoil_the_others():
     found = client.of_signs(["1", "2"])
     assert [i["id"] for i in found["1"]] == ["a"] and found["2"] == []
     assert client.session.calls[0][1]["ids"] == "1,2"
+
+
+def detection(value, left, top, right, bottom):
+    """A box in an image of 4096 x 4096, the way the API sends it."""
+    ring = [(left, top), (right, top), (right, bottom), (left, bottom), (left, top)]
+    layer = {"name": "mpy-or", "features": [{"geometry": {"type": "Polygon", "coordinates": [ring]}, "properties": {}}]}
+    tile = mapbox_vector_tile.encode([layer], default_options={"y_coord_down": True})
+    return {"value": value, "geometry": base64.b64encode(tile).decode()}
+
+
+@pytest.mark.parametrize(
+    ("other", "found"),
+    [
+        (("object--traffic-sign--front", 1010, 1110, 1090, 1160), True),
+        (("complementary--except-bicycles--g1", 1010, 1200, 1090, 1250), True),  # below another plate
+        (("object--traffic-sign--front", 1000, 1000, 1100, 1100), False),  # the sign itself
+        (("object--traffic-sign--front", 1010, 840, 1090, 890), False),  # above it
+        (("object--traffic-sign--front", 1300, 1110, 1380, 1160), False),  # beside it
+        (("object--traffic-light--pedestrians-front", 1010, 1110, 1090, 1260), False),
+    ],
+)
+def test_a_plate_hangs_right_below_its_sign(other, found):
+    small, large = (
+        ("regulatory--no-entry--g1", 1300, 1070, 1330, 1100),
+        ("regulatory--no-entry--g1", 1000, 1000, 1100, 1100),
+    )
+    client = mapillary((200, {"data": [detection(*d) for d in (small, large, other)]}))
+    assert client.plate_below("7", "267") is found
+    assert client.session.calls[0][0] == "https://graph.mapillary.com/7/detections"
+    assert mapillary((200, {"data": [detection(*other)]})).plate_below("7", "267") is None
 
 
 def test_a_busy_server_is_asked_again(monkeypatch):

@@ -14,31 +14,19 @@ from pathlib import Path
 from radluecken import classify, instructions
 
 PRIORITIES = ("high", "medium", "low")
+ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
 
 # --- What to do first -------------------------------------------------------
 
 
 def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
-    images = record.get("images")
-    if images == []:
+    if record.get("images") == []:
         return "low"  # only for people who know the place
-    out = _urgency(record)
-    if out == "high" and record["campaign"] == "oneways" and images and not any(map(_shows_an_end, images)):
-        return "medium"  # nothing to decide it by yet, the signs hang at the ends
-    return out
-
-
-def _shows_an_end(image) -> bool:
-    return image["where"] != "street" or image["sign"] is not None
-
-
-def _urgency(record) -> str:
     if record.get("signs"):
         return "high"  # a sign says bicycles may ride here
     if record["campaign"] == "oneways":
-        many, clear = record["against"] >= 40, record["share"] >= 0.35
-        return "high" if many and clear else "medium" if many or clear else "low"
+        return _of_oneway(record)
     if record.get("routes"):
         return "high"  # a signed cycle route that a router cannot follow
     lead = record["kinds"][0]
@@ -51,6 +39,31 @@ def _urgency(record) -> str:
     if lead == classify.UNTAGGED:
         points -= record["blocked_m"] > 150  # people cutting through a park: often really not allowed
     return "high" if points >= 2 else "medium" if points == 1 else "low"
+
+
+def _of_oneway(record) -> str:
+    """By what hangs at its ends. How many rode against the direction says nothing about it: people do
+    that where it is allowed and where it is not."""
+    plates = [i["below"] for i in record.get("images") or [] if "below" in i]
+    if any(plates):
+        return "high"  # there is a plate, and about half of them are for bicycles
+    if plates:
+        return "low"  # a sign without one, but the image is old or shows the wrong end
+    if record.get("routes"):
+        return "high"
+    an_end = "images" not in record or any(i["where"] != "street" for i in record["images"])
+    return "medium" if an_end else "low"  # nothing to decide it by yet, the signs hang at the ends
+
+
+def answered(record) -> bool:
+    """Whether the signs already say that OSM is right: "no entry" at the end of a oneway street with
+    nothing below it, on images that are not too old, and no plate for bicycles close by. No task then."""
+    if record["campaign"] != "oneways" or record.get("signs"):
+        return False
+    images = record.get("images") or []
+    since = f"{int(record['as_of'][:4]) - ANSWERED_YEARS}{record['as_of'][4:]}"
+    closed = any(i["sign"] == "267" and i.get("below") is False and i["date"] >= since for i in images)
+    return closed and not any(i.get("below") for i in images)
 
 
 # --- Features ---------------------------------------------------------------

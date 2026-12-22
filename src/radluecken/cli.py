@@ -172,13 +172,16 @@ def tasks_(args):
         json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"
     )
     for campaign in CAMPAIGNS:
-        features = [tasks.feature(r) for r in records if r["campaign"] == campaign]
+        wanted = [r for r in records if r["campaign"] == campaign]
+        features = [tasks.feature(r) for r in wanted if not tasks.answered(r)]
         errors = tasks.check(features)
         if errors:
             raise RuntimeError("\n".join(errors[:20]))
         file = args.out / f"tasks_{campaign}.ndjson"
         tasks.write(features, file)
         print(f"{file}: {_summary(features)}")
+        if len(features) < len(wanted):
+            print(f"  no task for {len(wanted) - len(features)} more: “no entry” without a plate for bicycles")
     return 0
 
 

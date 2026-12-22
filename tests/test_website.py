@@ -49,6 +49,13 @@ def test_a_spot_that_is_not_on_maproulette_is_left_out(tmp_path):
         website.build(RECORDS, tmp_path / "site", {}, None)
 
 
+def test_an_answered_question_is_no_spot(tmp_path):
+    bare = {"id": "1", "date": "2026-09-12", "sign": "267", "where": "out", "below": False}
+    records = [r | {"images": [bare]} for r in RECORDS]
+    spots = website.build(records, tmp_path / "site")
+    assert [s["id"] for s in spots] == [gap()["id"]]  # the sign says no to the street only
+
+
 def test_the_command_works_offline(tmp_path, capsys):
     findings = tmp_path / "findings.json"
     findings.write_text(json.dumps({"records": RECORDS}), encoding="utf-8")

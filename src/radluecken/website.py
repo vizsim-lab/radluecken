@@ -50,6 +50,7 @@ def build(records, out: Path, states: dict[str, dict] | None = None, asked: date
     """
     if states is not None:
         records = [r for r in records if r["id"] in states]
+    records = [r for r in records if not tasks.answered(r)]
     if not records:
         raise ValueError("no spots to show")
     shutil.rmtree(out, ignore_errors=True)

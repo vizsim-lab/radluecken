@@ -83,8 +83,8 @@ def test_an_element_with_two_problems_is_listed_once():
     assert "**Außerdem:** Zwei Wege treffen sich hier" in text
 
 
-def seen(number, where, sign=None):
-    return {"id": number, "date": "2026-09-12", "sign": sign, "where": where}
+def seen(number, where, sign=None, **more):
+    return {"id": number, "date": "2026-09-12", "sign": sign, "where": where} | more
 
 
 def test_hard_line_breaks_survive():
@@ -123,11 +123,32 @@ def test_the_images_of_a_oneway_street_say_which_end_they_show():
     assert tasks.feature(record)["properties"]["image_id"] == "1"
 
 
-def test_a_street_whose_ends_nobody_photographed_can_wait():
-    record = street(against=45)
-    assert tasks.priority(record) == tasks.priority(record | {"images": [seen("1", "out")]}) == "high"
-    assert tasks.priority(record | {"images": [seen("1", "street")]}) == "medium"
-    assert tasks.priority(street(against=22, share=0.26, images=[seen("1", "street")])) == "low"
+def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
+    bare, plate = seen("1", "out", "267", below=False), seen("1", "out", "267", below=True)
+    of_the_other_end = seen("2", "in", "220-20", below=False)
+    route = {"routes": ["D8"]}
+    assert tasks.priority(street(images=[plate, of_the_other_end])) == "high"
+    assert tasks.priority(street(images=[of_the_other_end], **route)) == "low"
+    assert tasks.priority(street(images=[seen("1", "out")])) == "medium"
+    assert tasks.priority(street(images=[seen("1", "out")], **route)) == "high"
+    assert tasks.priority(street(images=[seen("1", "street")])) == "low"
+
+    assert tasks.answered(street(images=[bare])) and tasks.answered(street(images=[bare, of_the_other_end]))
+    assert not tasks.answered(street(images=[plate]))
+    assert not tasks.answered(street(images=[bare, seen("2", "in", "220-20", below=True)]))
+    assert not tasks.answered(street(images=[of_the_other_end]))  # there the plate is missing now and then
+    assert not tasks.answered(street(images=[bare | {"date": "2023-12-18"}]))  # may have been opened since
+    assert not tasks.answered(street(images=[bare], signs=[{"number": "1022-10"}]))
+    assert not tasks.answered(street(images=[])) and not tasks.answered(street())
+    assert not tasks.answered(gap(images=[seen("1", "spot", "239")]))
+
+
+def test_the_text_says_whether_a_plate_was_seen():
+    text = instructions.text(
+        street(images=[seen("1", "out", "267", below=True), seen("2", "in", "220-20", below=False)])
+    )
+    assert "(Hier wurde „Verbot der Einfahrt“ (267) erkannt und darunter noch ein Schild. Ist es" in text
+    assert "(Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter." in text
 
 
 def test_each_campaign_has_its_own_hashtag():
@@ -150,8 +171,8 @@ def test_each_campaign_has_its_own_hashtag():
             "high",
         ),
         (street(), "medium"),
-        (street(against=45), "high"),
-        (street(against=22, share=0.26), "low"),
+        (street(routes=["D8"]), "high"),
+        (street(images=[]), "low"),
     ],
 )
 def test_priority(record, priority):

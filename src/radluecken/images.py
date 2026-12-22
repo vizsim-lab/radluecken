@@ -2,12 +2,13 @@
 
 That is a sign most of the time. So an image on which the right sign was detected comes first, taken
 from its front and from close by. For a oneway street those are "no entry" where one drives out of it
-and the oneway sign where one drives in; what counts is the plate below them. Without a detected sign
-it is an image from where that sign could be read, else one that looks at the spot.
+and the oneway sign where one drives in; what counts is whether a plate hangs below them. Without a
+detected sign it is an image from where that sign could be read, else one that looks at the spot.
 """
 
 from __future__ import annotations
 
+import base64
 import math
 import re
 import time
@@ -15,7 +16,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from itertools import pairwise
 
+import mapbox_vector_tile
 import requests
+import shapely
+from shapely.geometry import shape
 
 GRAPH_URL = "https://graph.mapillary.com/"
 FIELDS = "id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano"
@@ -26,6 +30,7 @@ GOOD_M = (3.0, 16.0)  # here it can, and the sign is not above the picture yet
 BEST_M = 9.0
 WORTH_DAYS = 730  # a good distance makes up for this much age
 SIGN_AT_GATE_M = 25.0
+VOTES = 3  # images of a sign that are asked whether a plate hangs below it
 MOTORWAY_M = 15.0  # from the middle of a carriageway, with some metres the position is off
 
 DAY = 86_400_000  # captured_at is in milliseconds
@@ -44,8 +49,13 @@ def add_images(records, token: str, workers: int = 8) -> int:
             return [i for i in found or [] if not (motorways and _from_motorway(i, motorways))]
 
         of_one = {s["id"]: usable(of_sign.get(s["id"])) for s in _signs(record)}
-        of_kind = _of_oneway if record.get("gates") else _of_gap
-        return of_kind(record, of_one, lambda lon, lat: usable(mapillary.around(lon, lat)))
+
+        def around(lon, lat):
+            return usable(mapillary.around(lon, lat))
+
+        if record.get("gates"):
+            return _of_oneway(record, of_one, around, mapillary.plate_below)
+        return _of_gap(record, of_one, around)
 
     with ThreadPoolExecutor(workers) as pool:
         for record, images in zip(records, pool.map(choose, records)):
@@ -69,9 +79,9 @@ def _of_gap(record, of_sign, around) -> list:
     return [_entry(image, "spot")] if image else []
 
 
-def _of_oneway(record, of_sign, around) -> list:
+def _of_oneway(record, of_sign, around, plate_below) -> list:
     """One image of where the street ends and one of where it begins, else one from the street."""
-    out = [image for side in ("out", "in") if (image := _of_gate(record, side, of_sign, around))]
+    out = [image for side in ("out", "in") if (image := _of_gate(record, side, of_sign, around, plate_below))]
     if not any(i["sign"] in PLATES for i in out):
         # A plate for bicycles close by that does not hang at one of the gates: worth a look, too.
         for sign in record.get("signs") or []:
@@ -82,12 +92,20 @@ def _of_oneway(record, of_sign, around) -> list:
     if not out:
         image = best(around(record["lon"], record["lat"]), record["lon"], record["lat"], detected=False)
         return [_entry(image, "street")] if image else []
-    # A plate for bicycles says it all, a sign that could carry one comes next.
-    return sorted(out, key=lambda i: (i["sign"] not in PLATES, i["sign"] is None))
+    # A plate for bicycles says it all, a sign with some plate comes next.
+    return sorted(out, key=lambda i: (i["sign"] not in PLATES, not i.get("below"), i["sign"] is None))
 
 
 # Below "no entry" and the oneway sign: open to bicycles.
 PLATES = ("1022-10", "1000-33")
+# The signs that can carry one, as Mapillary calls them, and what a plate below may be called: it seldom
+# reads which plate it is, but nearly always marks that there is one.
+CLASS = {
+    "267": "regulatory--no-entry--",
+    "220-10": "regulatory--one-way-left--",
+    "220-20": "regulatory--one-way-right--",
+}
+ANOTHER_SIGN = ("object--traffic-sign--front", "complementary--", "regulatory--", "warning--", "information--")
 # What can hang where one drives out of a oneway street and where one drives in, the best first.
 AT_GATE = {"out": (("1022-10",), ("267",)), "in": (("1000-33", "1022-10"), ("220-10", "220-20"))}
 
@@ -107,23 +125,34 @@ def looks(side: str, number: str | None, travel: float) -> list[float]:
     return [travel + 90, travel - 90]
 
 
-def _of_gate(record, side, of_sign, around):
+def _of_gate(record, side, of_sign, around, plate_below):
     gates = record["gates"][side]
     for numbers in AT_GATE[side]:
         found = []
         for sign in _signs(record):
             number, lon, lat = sign["number"], sign["lon"], sign["lat"]
+            seen = []
             for x, y, travel in gates if number in numbers else ():
                 if _distance(x, y, lon, lat) <= SIGN_AT_GATE_M:
-                    images = _seen(of_sign.get(sign["id"]) or [], lon, lat, looks(side, number, travel))
-                    found += [(merit, image, number) for merit, image in images]
-        if found:
-            _, image, number = max(found, key=lambda f: f[0])
-            return _entry(image, side, number)
+                    seen += _seen(of_sign.get(sign["id"]) or [], lon, lat, looks(side, number, travel))
+            if seen:
+                seen.sort(key=lambda s: s[0], reverse=True)
+                below, merit, image = _vote(seen, number, plate_below) if number in CLASS else (None, *seen[0])
+                found.append((below is True, merit, image, number, below))
+        if found:  # of several signs one with a plate
+            _, _, image, number, below = max(found, key=lambda f: f[:2])
+            return _entry(image, side, number, below)
     found = []
     for lon, lat, travel in gates:
         found += _seen(around(lon, lat), lon, lat, looks(side, None, travel), within=40, detected=False)
     return _entry(max(found, key=lambda f: f[0])[1], side) if found else None
+
+
+def _vote(seen, number, plate_below) -> tuple:
+    """Whether a plate hangs below a sign, by most of its best images, and the best that shows it so."""
+    votes = [(plate_below(image["id"], number), merit, image) for merit, image in seen[:VOTES]]
+    yes, no = ([v for v in votes if v[0] is answer] for answer in (True, False))
+    return ((no if len(no) > len(yes) else yes) or votes)[0]
 
 
 def best(images, lon: float, lat: float, look=None, within: float = 60, detected: bool = True):
@@ -188,9 +217,10 @@ def _age(image):
     return image["captured_at"], str(image["id"])
 
 
-def _entry(image, where, sign=None) -> dict:
+def _entry(image, where, sign=None, below=None) -> dict:
     day = datetime.fromtimestamp(image["captured_at"] / 1000, UTC).date().isoformat()
-    return {"id": str(image["id"]), "date": day, "sign": sign, "where": where}
+    entry = {"id": str(image["id"]), "date": day, "sign": sign, "where": where}
+    return entry if below is None else entry | {"below": below}
 
 
 def _distance(lon, lat, to_lon, to_lat) -> float:
@@ -219,7 +249,7 @@ def _apart(a: float, b: float) -> float:
 
 
 class Mapillary:
-    """The two questions to the Graph API, asked in parallel."""
+    """The questions to the Graph API, asked in parallel."""
 
     def __init__(self, token: str, workers: int = 8):
         if not token.startswith("MLY|"):  # never send a token meant for someone else
@@ -251,6 +281,22 @@ class Mapillary:
         box = f"{lon - dx:.6f},{lat - dy:.6f},{lon + dx:.6f},{lat + dy:.6f}"
         return (self._get("images", {"fields": FIELDS, "limit": 1000, "bbox": box}) or {}).get("data") or []
 
+    def plate_below(self, image, number: str) -> bool | None:
+        """Whether another sign hangs below the largest one of this number. None: that one is not there."""
+        answer = self._get(f"{image}/detections", {"fields": "value,geometry"}) or {}
+        boxes = [(d["value"], _box(d["geometry"])) for d in answer.get("data") or []]
+        signs = [box for value, box in boxes if value.startswith(CLASS[number])]
+        if not signs:
+            return None
+        left, top, right, bottom = max(signs, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        wide, high = right - left, bottom - top
+        return any(
+            value.startswith(ANOTHER_SIGN)
+            and abs(x0 + x1 - left - right) < 1.6 * wide
+            and top + 0.7 * high < (y0 + y1) / 2 < bottom + 3 * high
+            for value, (x0, y0, x1, y1) in boxes
+        )
+
     def _get(self, what, params, tries=5):
         """The answer; None when what was asked for does not exist. A refused token ends the run."""
         for attempt in range(tries):
@@ -268,3 +314,9 @@ class Mapillary:
             if attempt < tries - 1:
                 time.sleep(2**attempt)
         raise RuntimeError(f"Mapillary does not answer: {error}")
+
+
+def _box(geometry: str) -> tuple:
+    """Left, top, right, bottom of a detection, which comes as a vector tile laid over the image."""
+    layers = mapbox_vector_tile.decode(base64.b64decode(geometry), default_options={"y_coord_down": True})
+    return shapely.total_bounds([shape(f["geometry"]) for layer in layers.values() for f in layer["features"]])

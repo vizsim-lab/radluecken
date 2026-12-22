@@ -265,7 +265,18 @@ SHOWS = {
     "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt.",
     "1000-33": "Hier wurde „Radverkehr im Gegenverkehr“ (1000-33) erkannt.",
 }
-SHOWS["220-20"] = SHOWS["220-10"]
+WITH_PLATE = {
+    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt und darunter noch ein Schild. Ist es „Radverkehr frei“?",
+    "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt und darunter noch ein Schild. "
+    "Ist es „Radverkehr im Gegenverkehr“?",
+}
+WITHOUT_PLATE = {
+    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt, damals ohne Schild darunter. Hat sich das geändert?",
+    "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter. "
+    "Es kommt also auf das andere Ende der Straße an.",
+}
+for texts in (SHOWS, WITH_PLATE, WITHOUT_PLATE):
+    texts["220-20"] = texts["220-10"]
 VIEW = {
     "spot": "Blick auf die Stelle.",
     "out": "Blick in die Straße hinein, gegen die Einbahnrichtung.",
@@ -280,8 +291,8 @@ def _image_line(record) -> str:
     lines = []
     for image in record.get("images") or []:
         url = f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}"
-        sign = image["sign"]
-        shows = SHOWS.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
+        sign, texts = image["sign"], {True: WITH_PLATE, False: WITHOUT_PLATE}.get(image.get("below"), SHOWS)
+        shows = texts.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
         taken = f"Aufgenommen am **{_date(image['date'])}**."
         lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({url}){BR}\n({shows} {taken})")
     if not lines:
