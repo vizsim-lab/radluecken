@@ -203,7 +203,7 @@ def _of_farm_track(record) -> str:
     key = "vehicle" if "vehicle" in tags else "access"
     value = tags[key]
     plate = f",{PLATE[value]}" if value in PLATE else ""
-    on_foot = f" und `{key}={value}` durch `vehicle={value}` ersetzen, denn zu Fuß darf man durch"
+    on_foot = f"\n\nHängt dort 250, ersetze auch `{key}={value}` durch `vehicle={value}`: Zu Fuß darf man durch."
     more = "" if key == "vehicle" else on_foot
     look = "Ein Blick auf das Schild klärt es."
     if any(classify.sign_says(e["tags"]) for e in record["elements"]):
@@ -225,9 +225,9 @@ ist, also auch für Fahrräder. Beides passt nicht zusammen. {look}
 `{key}={value}` sperrt auch für Fahrräder, solange `bicycle=*` fehlt. Es kommt auf das Schild an:
 
 - „Verbot für Kraftfahrzeuge“ (260) → `motor_vehicle={value}` statt `{key}={value}`. Räder dürfen durch.
-- „Verbot für Fahrzeuge aller Art“ (250) mit „Radverkehr frei“ (1022-10) → `bicycle=yes` ergänzen{more}
-- 250 ohne „Radverkehr frei“ → gilt auch fürs Rad. Dann nur `traffic_sign=DE:250{plate}` ergänzen{more}
-- Radweg-Schild (237, 240 oder 241) → `bicycle=designated` ergänzen
+- „Verbot für Fahrzeuge aller Art“ (250) mit „Radverkehr frei“ (1022-10) → `bicycle=yes` ergänzen
+- 250 ohne „Radverkehr frei“ → gilt auch fürs Rad. Dann nur `traffic_sign=DE:250{plate}` ergänzen.
+- Radweg-Schild (237, 240 oder 241) → `bicycle=designated` ergänzen{more}
 
 Trage das Schild am besten immer mit ein, zum Beispiel `traffic_sign=DE:260{plate}`. Die Radroute lass bitte, wie sie \
 ist.
@@ -267,7 +267,8 @@ def _route_names(record, most: int = 3) -> str:
     if len(named) == 1:
         return f"Die Radroute {named[0]} führt"
     if len(named) > most:
-        return f"Die Radrouten {', '.join(named[:most])} und {len(named) - most} weitere führen"
+        others = "eine" if len(named) == most + 1 else len(named) - most
+        return f"Die Radrouten {', '.join(named[:most])} und {others} weitere führen"
     return f"Die Radrouten {', '.join(named[:-1])} und {named[-1]} führen"
 
 

@@ -165,7 +165,7 @@ def test_text_of_a_farm_track():
     text = instructions.text(track(covered=1.0, pano=True))
     assert "Die Radroute [**„Rheinradweg“**](https://www.openstreetmap.org/relation/33) führt hier **520 m**" in text
     assert "(260) → `motor_vehicle=agricultural` statt `vehicle=agricultural`" in text
-    assert "nur `traffic_sign=DE:250,1026-36` ergänzen\n" in text and "zu Fuß" not in text
+    assert "nur `traffic_sign=DE:250,1026-36` ergänzen.\n" in text and "zu Fuß" not in text.replace("Zu", "zu")
     assert "Radfahrten" not in text and "MOVEBIS" not in text  # no rides are behind this one
     assert "Mapillary-Bilder in 360°" in text and "engine=fossgis_valhalla_bicycle" in text
 
@@ -175,7 +175,7 @@ def test_access_also_closes_a_farm_track_to_people_on_foot():
     forest = track(elements=[e | {"tags": {"highway": "track", "access": "forestry"}}], route=None)
     text = instructions.text(forest)
     assert "`motor_vehicle=forestry` statt `access=forestry`" in text and "DE:250,1026-37" in text
-    assert text.count("`access=forestry` durch `vehicle=forestry` ersetzen, denn zu Fuß darf man durch") == 2
+    assert "250, ersetze auch `access=forestry` durch `vehicle=forestry`: Zu Fuß darf man durch." in text
     assert "fossgis_valhalla_bicycle" not in text  # a ring has no ends
 
 
@@ -184,6 +184,7 @@ def test_access_also_closes_a_farm_track_to_people_on_foot():
     [
         ([[1, None]], "[**Eine Radroute**](https://www.openstreetmap.org/relation/1) führt hier"),
         ([[1, "A"], [2, None], [3, "B"]], "Die Radrouten [**„A“**]"),
+        ([[1, "A"], [2, "B"], [3, "C"], [4, "D"]], "/relation/3) und eine weitere führen hier"),
         ([[1, "A"], [2, "B"], [3, "C"], [4, "D"], [5, "E"]], "/relation/3) und 2 weitere führen hier"),
     ],
 )

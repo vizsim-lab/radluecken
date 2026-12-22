@@ -121,9 +121,13 @@ def _of_track(record, of_sign, around) -> list:
     image, sign = of_signs_at(None)
     if image:
         out.append(_entry(image, "way", sign))
-    # The newest first, and before those the ones with a sign.
+    # The newest first, and before those the ones with a sign. One image may show the signs of both.
     out.sort(key=lambda i: i["date"], reverse=True)
-    return sorted(out, key=lambda i: i["sign"] is None)[:SHOWN]
+    out.sort(key=lambda i: i["sign"] is None)
+    once = {}
+    for image in out:
+        once.setdefault(image["id"], image)
+    return list(once.values())[:SHOWN]
 
 
 # Below "no entry" and the oneway sign: open to bicycles.

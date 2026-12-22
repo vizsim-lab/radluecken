@@ -214,6 +214,14 @@ def test_one_image_of_each_entrance_and_one_of_a_sign_further_in():
     ]
 
 
+def test_an_image_that_shows_two_signs_is_linked_once():
+    signs = [sign("1022-10", "plate", 3, 12) | {"entrance": 0}]
+    record = farm_track(signs=signs, look_at=[sign("250", "above", 3, 30) | {"entrance": None}])
+    both = [image("both", 0, 0)]
+    found = images._of_track(record, {"plate": both, "above": both}, nothing)
+    assert [(i["id"], i["sign"]) for i in found] == [("both", "1022-10")]
+
+
 def test_images_of_a_farm_track_come_from_mapillary(monkeypatch):
     monkeypatch.setattr(images.Mapillary, "around", nothing_from)
     monkeypatch.setattr(images.Mapillary, "of_signs", lambda self, ids: {"s": [image("a", 0, 0)]} if ids else {})

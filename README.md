@@ -37,7 +37,7 @@ This campaign works without rides, only with OSM and Mapillary. A way cannot be 
 1. **Search.** All ways of the relations `route=bicycle` that `vehicle=*` or `access=*` closes for agriculture or forestry; ways in a row are one spot. Left out are those with a sign DE:250 in OSM, with a note that explains the closure, and those a gap asks about already.
 2. **Entrances.** The ends of the spot and the places where a street meets it, each with the direction in which one looks at the sign.
 3. **Evidence** from [data.vizsim.de](https://data.vizsim.de/): the traffic signs that Mapillary detected at an entrance or right beside the way, and whether it has images of the way itself.
-4. **A task only where a sign is known**, from Mapillary or from `traffic_sign=*`. In the first run that was one out of seven. Images alone do not help: where no sign was detected, hardly any image shows one (one of 48 looked at). Of 115 detected signs all were read right.
+4. **A task only where a sign is known**, from Mapillary or from `traffic_sign=*`. In the first run that was one out of seven. Images alone do not help: where no sign was detected, hardly any image shows one (one of 48 looked at). Of the 142 signs it did detect 140 were read right.
 
 High priority goes to signs that let bicycles in, medium to “no vehicles”, where a plate for bicycles may hang below.
 
