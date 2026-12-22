@@ -1,0 +1,19 @@
+```
+/home/runner/work/radluecken/radluecken/data/out/farm_tracks.json: 988 farm tracks; no record for {'in another campaign': 50, 'a sign in OSM says so': 245, 'a note explains it': 4, 'outside': 1}
+Mapillary covers 268 of 988 farm tracks or a road they begin at
+a traffic sign at an entrance of 85 of 988 farm tracks
+images for 364 of 988 findings
+cycle_routes/farm_tracks/tasks_farm_tracks.ndjson: 377 tasks (377 access; priority 52 high, 141 medium, 184 low)
+  no task for 611 more: no image
+```
+farm_tracks entrance - 439
+farm_tracks entrance 1022-10 5
+farm_tracks entrance 240 14
+farm_tracks entrance 250 47
+farm_tracks entrance 260 29
+71 images on a sheet
+plate below 267 0
+plate below 220 0
+nothing below 267 0
+nothing below 220 0
+95 images on a sheet
