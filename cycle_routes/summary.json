@@ -1,0 +1,191 @@
+{
+ "osm": "2026-12-21",
+ "routes": 52578,
+ "route_ways": 909793,
+ "route_km": 212499,
+ "oneway streets with a route in both directions": 5130,
+ "roads": 267929,
+ "roads_km": 40042,
+ "roads_on_routes": 16435,
+ "roads_on_routes_km": 1833,
+ "roads whose cycleway is on the route as well": 2941,
+ "spots outside Germany": 64,
+ "table": {
+  "closed": {
+   "spots": 7479,
+   "km": 2197.9,
+   "task": 4766
+  },
+  "closed: access": {
+   "spots": 401,
+   "km": 100.6,
+   "task": 401
+  },
+  "closed: crossing": {
+   "spots": 287,
+   "km": 4.5,
+   "task": 287
+  },
+  "closed: dismount": {
+   "spots": 886,
+   "km": 86.3,
+   "task": 0
+  },
+  "closed: farm track": {
+   "spots": 1287,
+   "km": 952.7,
+   "task": 1287
+  },
+  "closed: footway": {
+   "spots": 2070,
+   "km": 241.7,
+   "task": 2070
+  },
+  "closed: forbidden": {
+   "spots": 288,
+   "km": 82.0,
+   "task": 288
+  },
+  "closed: hours": {
+   "spots": 38,
+   "km": 7.8,
+   "task": 0
+  },
+  "closed: motorway": {
+   "spots": 6,
+   "km": 0.3,
+   "task": 6
+  },
+  "closed: no_way": {
+   "spots": 127,
+   "km": 37.0,
+   "task": 127
+  },
+  "closed: old closure": {
+   "spots": 139,
+   "km": 34.5,
+   "task": 139
+  },
+  "closed: oneway": {
+   "spots": 161,
+   "km": 22.2,
+   "task": 161
+  },
+  "closed: steps": {
+   "spots": 241,
+   "km": 3.2,
+   "task": 0
+  },
+  "closed: use_sidepath": {
+   "spots": 1138,
+   "km": 506.0,
+   "task": 0
+  },
+  "closed: works": {
+   "spots": 410,
+   "km": 119.1,
+   "task": 0
+  },
+  "no_path": {
+   "spots": 7379,
+   "km": 3159.7,
+   "task": 6882
+  },
+  "no_path: further away": {
+   "spots": 497,
+   "km": 163.0,
+   "task": 0
+  },
+  "no_path: nothing there": {
+   "spots": 2434,
+   "km": 885.8,
+   "task": 2434
+  },
+  "no_path: one side only": {
+   "spots": 2518,
+   "km": 1408.6,
+   "task": 2518
+  },
+  "no_path: other side": {
+   "spots": 232,
+   "km": 89.4,
+   "task": 232
+  },
+  "no_path: path without bicycle=*": {
+   "spots": 1698,
+   "km": 612.9,
+   "task": 1698
+  },
+  "on_road": {
+   "spots": 4492,
+   "km": 1385.1,
+   "task": 1235
+  },
+  "on_road: compulsory": {
+   "spots": 1235,
+   "km": 473.9,
+   "task": 1235
+  },
+  "on_road: designated": {
+   "spots": 10,
+   "km": 1.4,
+   "task": 0
+  },
+  "on_road: no": {
+   "spots": 2,
+   "km": 0.5,
+   "task": 0
+  },
+  "on_road: optional_sidepath": {
+   "spots": 107,
+   "km": 38.5,
+   "task": 0
+  },
+  "on_road: untagged": {
+   "spots": 2951,
+   "km": 818.7,
+   "task": 0
+  },
+  "on_road: yes": {
+   "spots": 187,
+   "km": 52.1,
+   "task": 0
+  }
+ },
+ "closed, tasks": {
+  "spots": 4766,
+  "km": 1475,
+  "reported by Osmose": 2762,
+  "in a running campaign": 88,
+  "sign for bicycles close by": 467,
+  "shorter than 30 m": 1423,
+  "not reported by Osmose, by kind": {
+   "farm track": 1285,
+   "access": 390,
+   "oneway": 160,
+   "old closure": 114,
+   "footway": 19,
+   "no_way": 15,
+   "forbidden": 14,
+   "crossing": 7
+  }
+ },
+ "no_path, tasks": {
+  "spots": 6882,
+  "on a route": 610
+ },
+ "on_road, compulsory": {
+  "spots": 1235,
+  "from 50 m": 937,
+  "cycleway on both sides": 332,
+  "networks": {
+   "lcn": 756,
+   "rcn": 544,
+   "?": 89,
+   "icn": 42,
+   "ncn": 36,
+   "lcn-old": 2,
+   "lcn;lwn": 1
+  }
+ }
+}
