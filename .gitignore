@@ -1,0 +1,11 @@
+# Everything downloaded or made by a run.
+data/
+
+# Credentials.
+config.json
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

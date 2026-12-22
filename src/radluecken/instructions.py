@@ -1,0 +1,276 @@
+"""The task texts, in German: what is wrong, what to check, which tags to set.
+
+Layout and links follow the campaigns of vizsim/mapillary_trafficsigns.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from urllib.parse import quote
+
+from radluecken import classify
+from radluecken.evidence import SIGNS
+
+# A hard line break in Markdown is two spaces at the end of a line. A constant, because
+# editors trim trailing spaces.
+BR = "  "
+
+TITLE = {
+    classify.UNTAGGED: "Darf man hier Rad fahren?",
+    classify.ACCESS: "Gilt die Sperre auch für Fahrräder?",
+    classify.BLOCKED: "Kommt man hier mit dem Rad durch?",
+    classify.UNCONNECTED: "Treffen sich diese Wege?",
+    classify.SIDEPATH: "Wo fährt man hier neben der Fahrbahn?",
+    classify.OUTDATED: "Ist hier noch gesperrt?",
+    classify.MISSING: "Fehlt hier ein Weg?",
+    classify.DIRECTION: "Einbahnstraße: Ist Radverkehr in Gegenrichtung frei?",
+}
+
+CHECK = {
+    classify.UNTAGGED: """\
+Ohne `bicycle=*` fahren Router nicht über einen Fußweg. Trage bitte ein, was vor Ort gilt, auch wenn es „nein“ ist:
+
+- Radweg-Schild (237, 240 oder 241) → `bicycle=designated`
+- Gehweg mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
+- kein Schild und nicht als Gehweg erkennbar → `highway=path` oder `bicycle=yes`
+- Gehweg ohne Freigabe → `bicycle=no`, bei einem kurzen Schiebestück im Zug eines Radwegs `bicycle=dismount`""",
+    classify.ACCESS: """\
+`vehicle=*` und `access=*` sperren auch für Fahrräder, solange `bicycle=*` fehlt.
+
+- Verbot für Fahrzeuge aller Art (250) ohne Zusatz → gilt auch fürs Rad, bitte `traffic_sign=DE:250` ergänzen
+- mit „Radverkehr frei“ (1022-10) → `bicycle=yes`
+- nur für Kfz gesperrt (260) → `motor_vehicle=no` statt `vehicle=no`
+- Privatweg → `bicycle=permissive`, wenn Radfahren geduldet ist, sonst `bicycle=private`""",
+    classify.BLOCKED: """\
+An diesem Punkt endet für Router der Weg.
+
+- Barriere ist weg → `barrier=*` am Knoten löschen
+- Durchgang oder Lücke für Räder → `bicycle=yes` am Knoten
+- Barriere steht neben dem Weg, nicht darauf → Knoten vom Weg lösen
+- wirklich zu → `bicycle=no` und `check_date=*` eintragen""",
+    classify.UNCONNECTED: """\
+In OSM haben sie keinen gemeinsamen Punkt, Router kommen nicht von einem auf den anderen.
+
+- vor Ort verbunden → gemeinsamen Knoten setzen
+- es fehlt ein kurzes Stück → als eigenen Weg ergänzen
+- durch Bordstein, Grünstreifen oder Zaun getrennt → „Not an Issue“""",
+    classify.SIDEPATH: """\
+Die Fahrbahn ist mit `use_sidepath` für Räder gesperrt, daneben fehlt in OSM aber ein durchgehender Radweg.
+
+- Radweg fehlt oder ist nicht angeschlossen → ergänzen und verbinden
+- Radweg ist da, aber ohne Freigabe → `bicycle=designated`
+- kein blaues Radweg-Schild mehr (237, 240, 241) → `bicycle=optional_sidepath`""",
+    classify.OUTDATED: """\
+Die Sperrung steht schon länger unverändert in OSM.
+
+- wieder offen → Sperrung entfernen (`access=no` löschen, `highway=construction` durch die richtige Klasse ersetzen)
+- noch gesperrt → `check_date=*` und, wenn bekannt, `opening_date=*` eintragen""",
+    classify.MISSING: """\
+Als die Fahrten aufgezeichnet wurden, führte hier ein Weg durch. Heute fehlt er in OSM oder hat keinen Anschluss.
+
+- Weg ist da → ergänzen und auf beiden Seiten anschließen
+- Weg ist weg (überbaut, eingezäunt) → „Not an Issue“""",
+    classify.DIRECTION: """\
+Zu klären ist, was auf den Schildern steht:
+
+- „Radverkehr frei“ (1022-10) unter „Verbot der Einfahrt“ (267) am Ende der Straße → `oneway:bicycle=no`
+- „Radverkehr im Gegenverkehr“ (1000-33) unter dem Einbahnstraßen-Schild (220) am Anfang → `oneway:bicycle=no`
+- keins von beiden → `oneway:bicycle=yes`
+
+Auch mit `yes` ist die Frage geklärt, und die Straße taucht nicht wieder auf.""",
+}
+
+# The same in one line, for the further causes of a finding.
+ALSO = {
+    classify.ACCESS: "Ein Stück ist mit `vehicle=*` oder `access=*` gesperrt. Gilt das auch fürs Rad? "
+    "Sonst `bicycle=yes` ergänzen.",
+    classify.UNTAGGED: "Auch einem Fußweg fehlt hier `bicycle=*`. Trage ein, ob man dort Rad fahren darf.",
+    classify.SIDEPATH: "Die Fahrbahn ist mit `use_sidepath` für Räder gesperrt. Ist der Radweg daneben durchgehend "
+    "eingetragen?",
+    classify.DIRECTION: "Ein Stück ist Einbahnstraße. Ist Radverkehr in Gegenrichtung frei? Dann "
+    "`oneway:bicycle=no` ergänzen.",
+    classify.UNCONNECTED: "Zwei Wege treffen sich hier in OSM nicht. Sind sie vor Ort verbunden, setze einen "
+    "gemeinsamen Knoten.",
+    classify.OUTDATED: "Ein Stück ist als gesperrt eingetragen. Ist das noch aktuell?",
+}
+
+CROSSING = (
+    "- Querung mit Radfurt oder Fahrrad-Symbol in der Ampel → `bicycle=yes`; fehlt die Radfurt in OSM, ergänze sie"
+)
+
+# Shown per element: what decides whether a bicycle gets through.
+DECISIVE = (
+    "highway",
+    "footway",
+    "construction",
+    "barrier",
+    "access",
+    "vehicle",
+    "bicycle",
+    "bicycle:forward",
+    "bicycle:backward",
+    "oneway",
+    "traffic_sign",
+    "bridge",
+    "tunnel",
+)
+
+SIGN_TOOL = "https://trafficsigns.osm-verkehrswende.org/DE?signs=DE:"
+WIKI = "https://wiki.openstreetmap.org/wiki/DE:"
+_BICYCLE = ("bicycle", WIKI + "Key:bicycle")
+_FACILITIES = ("Radverkehrsanlagen kartieren", WIKI + "Bicycle/Radverkehrsanlagen_kartieren")
+LINKS = {  # kind -> signs for the tool, wiki pages
+    classify.UNTAGGED: ("239,1022-10", [_BICYCLE, _FACILITIES]),
+    classify.ACCESS: ("250,1022-10", [("access", WIKI + "Key:access"), _BICYCLE]),
+    classify.BLOCKED: (None, [("barrier", WIKI + "Key:barrier"), _BICYCLE]),
+    classify.UNCONNECTED: (None, [_FACILITIES]),
+    classify.SIDEPATH: ("240", [_BICYCLE, _FACILITIES]),
+    classify.OUTDATED: (None, [("access", WIKI + "Key:access")]),
+    classify.MISSING: (None, [_FACILITIES]),
+    classify.DIRECTION: ("267,1022-10", [("oneway:bicycle", WIKI + "Key:oneway:bicycle")]),
+}
+
+
+def text(record) -> str:
+    """The task text of one finding, in Markdown."""
+    kind = record["kinds"][0]
+    parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
+    elements = _elements(record)
+    if elements:
+        parts.append(f"**So steht es in OSM:**\n\n{elements}")
+    parts.append(f"---\n\n### 🔍 Bitte prüfen\n\n{_check(record)}")
+    parts.append(f"---\n\n### 🖼️ Bild & Karte\n\n{_image_line(record)}\n\n{_map_lines(record)}")
+    parts.append(f"---\n\n### 📚 Nützliche Links\n\n{_links(kind)}")
+    parts.append(
+        "---\n\nDie Radfahrten sind nur ein Hinweis, keine Quelle: Trage bitte nur ein, was du auf Bildern "
+        "siehst oder vor Ort kennst.\n\nViel Erfolg beim Prüfen und Mappen! 🗺️\n\n"
+        f"*Stand der OSM-Daten: {_date(record['as_of'])}. Fahrten: MOVEBIS/STADTRADELN, TU Dresden, "
+        "aufgezeichnet bis 2020.*"
+    )
+    return "\n\n".join(parts) + "\n"
+
+
+def _what_happened(record) -> str:
+    if record["campaign"] == "oneways":
+        share = f"{record['share'] * 100:.0f} %"
+        return (
+            f"**{record['against']} von {record['rides']} Radfahrten ({share})** gingen hier entgegen der "
+            "Einbahnrichtung. In OSM steht nichts dazu, ob das erlaubt ist, deshalb lassen Fahrrad-Router nur "
+            "eine Richtung zu."
+        )
+    route = record["route"]
+    rides = f"**{record['rides']} Radfahrten** gingen hier durch (beide Richtungen)."
+    if route["now"] is None:
+        return f"{rides} Ein Fahrrad-Router (Valhalla) findet hier heute **keine Route**."
+    return (
+        f"{rides} Ein Fahrrad-Router (Valhalla) macht hier heute einen Umweg: "
+        f"**{metres(route['now'])} statt {metres(route['ridden'])}**."
+    )
+
+
+def metres(m: float) -> str:
+    """ "470 m" or "3,2 km"."""
+    if m >= 950:
+        return f"{m / 1000:.1f} km".replace(".", ",")
+    return f"{round(m, -1):.0f} m" if m >= 20 else f"{m:.0f} m"
+
+
+def _elements(record, most: int = 5) -> str:
+    """One line per OSM element: link, the tags that matter, what is odd about them."""
+    per = {}
+    for e in record["elements"]:
+        per.setdefault((e["type"], e["id"]), []).append(e)
+    lines = []
+    for (what, number), causes in per.items():
+        e = causes[0]
+        tags = " ".join(f"`{k}={e['tags'][k]}`" for k in DECISIVE if k in e["tags"])
+        street = f" „{e['name']}“" if e.get("name") else ""
+        notes = [note for note in map(_note, causes) if note]
+        lines.append(
+            f"- [**{'Knoten' if what == 'node' else 'Weg'} {number}**]({_osm(what, number)}){street}: {tags}"
+            + "".join(f" – {note}" for note in dict.fromkeys(notes))
+        )
+    if len(lines) > most:
+        lines[most - 1 :] = [f"- und {len(lines) - most + 1} weitere Wege, siehe Karte"]
+    return "\n".join(lines)
+
+
+def _note(e) -> str | None:
+    if e["kind"] == classify.UNCONNECTED:
+        return f"kein Anschluss an [Knoten {e['node']}]({_osm('node', e['node'])}), {max(e['metres'], 1):.0f} m daneben"
+    if e["kind"] == classify.UNTAGGED:
+        return "laut `traffic_sign` für Räder frei" if classify.sign_says(e["tags"]) else "kein `bicycle=*`"
+    if e["kind"] == classify.OUTDATED:
+        return f"zuletzt bearbeitet am {_date(e['edited'])}"
+    return None
+
+
+def _osm(what, number) -> str:
+    return f"https://www.openstreetmap.org/{what}/{number}"
+
+
+def _check(record) -> str:
+    kind, *others = record["kinds"]
+    out = CHECK[kind]
+    crossing = any(e["tags"].get("footway") == "crossing" for e in record["elements"])
+    if kind == classify.UNTAGGED and crossing:
+        out += "\n" + CROSSING
+    if others:
+        out += "\n\n**Außerdem:** " + " ".join(ALSO[k] for k in others if k in ALSO)
+    return out
+
+
+def _image_line(record) -> str:
+    highlight = "".join(f"&trafficSign[]={value}" for value in SIGNS)
+    image = record.get("image")
+    signs = record.get("signs") or []
+    if image:
+        url = f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}"
+        shows = (
+            f"Das ist die neueste Aufnahme, auf der das Zeichen {image['sign']} erkannt wurde"
+            if image["sign"]
+            else "Das ist die neueste Aufnahme mit Blick auf die Stelle"
+        )
+        line = f"- 📷 [**Mapillary-Bild anzeigen**]({url}){BR}\n({shows}: **{_date(image['date'])}**.)"
+    else:
+        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
+        line = f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Radverkehrs-Schilder hier.)"
+    if signs:
+        found = ", ".join(
+            f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})" for s in signs
+        )
+        line += f"\n\n- 🚲 Mapillary hat hier Radverkehrs-Schilder erkannt: {found}"
+    return line
+
+
+def _map_lines(record) -> str:
+    start, end = record["route"]["start"], record["route"]["end"]
+    route = quote(f"{start[1]:.5f},{start[0]:.5f};{end[1]:.5f},{end[0]:.5f}", safe="")
+    # The map of TILDA opens with the direction layer switched on for oneway streets.
+    layers = "u2l1yy.u2x5.0" if record["campaign"] == "oneways" else "u2l1yy.twll.0"
+    tilda = (
+        f"https://tilda-geo.de/regionen/radinfra?map=17.4/{record['lat']:.5f}/{record['lon']:.5f}"
+        f"&config={layers}&v=4&data=mapillary-cycleway-traffic-signs"
+    )
+    return (
+        f"- 🗺️ [**In radinfra.de bzw. TILDA ansehen**]({tilda}){BR}\n"
+        "(Hinweis: Ist hilfreich, um den aktuellen Stand der Radinfrastruktur vor Ort zu prüfen.)\n\n"
+        f"- 🧭 [**Fahrrad-Route auf openstreetmap.org**](https://www.openstreetmap.org/directions"
+        f"?engine=fossgis_valhalla_bicycle&route={route}){BR}\n"
+        "(Zeigt den Umweg. Etwa ein bis zwei Tage nach deiner Änderung sollte er weg sein.)"
+    )
+
+
+def _links(kind) -> str:
+    signs, pages = LINKS[kind]
+    lines = [f"- 🛑 [**Traffic Sign Tool** – DE:{signs}]({SIGN_TOOL}{signs})"] if signs else []
+    lines += [f"- 🚴 [**OSM-Wiki: {title}**]({url})" for title, url in pages]
+    lines.append(
+        "- 📷 [**Chrome Browser plugin: Mapillary Traffic Sign & Image ID Copier**]"
+        "(https://chromewebstore.google.com/detail/mapillary-traffic-sign-im/eagencdgcmgechomeedlbkhfcihdjhdg)"
+    )
+    return "\n".join(lines)
+
+
+def _date(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%d.%m.%Y")

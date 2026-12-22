@@ -1,0 +1,38 @@
+[project]
+name = "radluecken"
+version = "0.1.0"
+description = "Finds places in Germany where people ride a bicycle but routers on today's OpenStreetMap cannot, and turns them into MapRoulette tasks"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numba>=0.62",
+    "numpy>=2.0",
+    "osmium>=4.1",
+    "pandas>=2.3",
+    "pyarrow>=20",
+    "pyproj>=3.7",
+    "pyvalhalla>=3.6",
+    "requests>=2.32",
+    "shapely>=2.1",
+]
+
+[project.scripts]
+radluecken = "radluecken.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.12"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B905", "E741", "E701", "E702"]  # zip without strict, l for lengths, short test lines

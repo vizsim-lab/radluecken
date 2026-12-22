@@ -1,0 +1,21 @@
+"""Where the repository keeps what. Everything in data/ is made or downloaded, never tracked."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Germany as one polygon, from vizsim/mapillary_trafficsigns (OSM, ODbL).
+BOUNDARY = ROOT / "resources" / "OSMB-germany.geojson.gz"
+
+DATA = ROOT / "data"
+RAW = DATA / "raw"
+MOVEBIS_TILES = RAW / "movebis_mlt.pmtiles"
+MOVEBIS = DATA / "movebis.parquet"  # scripts/convert_movebis.py
+OSM_RAW = RAW / "germany-latest.osm.pbf"
+OSM = DATA / "osm"  # the same, prepared for the search (regions.prepare)
+SIGNS = DATA / "mapillary_trafficsigns"  # as on data.vizsim.de
+WORK = DATA / "work"  # extracts and Valhalla tiles while a run lasts
+OUT = DATA / "out"  # findings.json and tasks_<campaign>.ndjson
+
+# Credentials, git-ignored (credentials.py).
+CONFIG = ROOT / "config.json"

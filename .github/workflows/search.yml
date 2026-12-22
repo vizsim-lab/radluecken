@@ -1,0 +1,128 @@
+# Search all of Germany and put the task files on the branch "results".
+#
+# Start it by hand (Actions > Search Germany > Run workflow) or by pushing a tag search-<date>.
+#
+#   prepare   rides (converted once, then cached), OSM from Geofabrik or its mirror, traffic signs
+#   search    166 boxes in eight shares; a failed share can be run again on its own
+#   tasks     merge, evidence, task texts; the files replace those on the branch "results"
+#
+# The OSM file is several GB, too much for artifacts, so it travels through the cache.
+# Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
+name: Search Germany
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_rides:
+        description: Rides through a gap, both directions together
+        default: "50"
+  push:
+    tags: ["search-*"]
+
+permissions:
+  contents: write # the branch "results"
+
+concurrency:
+  group: search
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install osmium-tool
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
+      - uses: actions/cache@v6
+        with:
+          path: data/movebis.parquet
+          key: movebis-${{ hashFiles('scripts/convert_movebis.py') }}
+      - run: uv run --locked radluecken fetch --signs
+      - uses: actions/cache/save@v6
+        with:
+          path: data/osm
+          key: osm-${{ github.run_id }}
+      - uses: actions/cache/save@v6
+        with:
+          path: data/mapillary_trafficsigns
+          key: signs-${{ github.run_id }}
+
+  search:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install osmium-tool
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/movebis.parquet
+          key: movebis-${{ hashFiles('scripts/convert_movebis.py') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/osm
+          key: osm-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: uv run --locked radluecken run --part "$PART/8" --jobs 2 --min-rides "$MIN_RIDES"
+        env:
+          PART: ${{ matrix.part }}
+          MIN_RIDES: ${{ inputs.min_rides || '50' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: boxes-${{ matrix.part }}
+          path: data/out/boxes
+          retention-days: 14
+
+  tasks:
+    needs: search
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/mapillary_trafficsigns
+          key: signs-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: boxes-*
+          merge-multiple: true
+          path: data/out/boxes
+      - name: Write the tasks
+        run: |
+          {
+            echo '```'
+            uv run --locked radluecken tasks
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          # Optional: with it every task links to the newest image instead of the Mapillary map.
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - name: Put them on the branch "results"
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          cp data/out/findings.json data/out/tasks_*.ndjson "$RUNNER_TEMP/results/"
+          cd "$RUNNER_TEMP/results"
+          git init -q -b results
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Tasks of $(date +%F), run $GITHUB_RUN_ID"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" results
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,30 @@
+# Lint and tests, on every push to main and on pull requests. No test needs the network,
+# credentials or the data in data/.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no floating major tags, hence the exact version.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install osmium-tool
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked pytest

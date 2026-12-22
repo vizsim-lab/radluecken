@@ -1,0 +1,146 @@
+"""The search on a small town: what is found, what it is called, and what is no finding."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+from world import AS_OF, degrees
+
+from radluecken import findings, gaps, oneway
+
+TODAY = date(2026, 12, 19)
+
+
+def find(world, min_rides=50):
+    net = world.net()
+    groups, _ = gaps.find(net, world.rides())
+    return findings.from_gaps(groups, net, TODAY, min_rides)
+
+
+def the_one(world):
+    records, dropped = find(world)
+    assert len(records) == 1, (records, dropped)
+    return records[0]
+
+
+def test_a_complete_street_is_no_finding(street):
+    street.way([(480, 0), (520, 0)], highway="residential")
+    assert find(street) == ([], {})
+
+
+def test_footway_without_bicycle_tag(street):
+    way = street.way([(480, 0), (500, 0), (520, 0)], highway="footway", footway="crossing")
+    r = the_one(street)
+    assert r["id"] == f"way/{way}@untagged"
+    assert r["rides"] == 140  # both directions
+    assert r["blocked_m"] == pytest.approx(40, abs=1)
+    assert r["elements"][0]["tags"] == {"highway": "footway", "footway": "crossing"}
+    assert r["route"]["ridden"] == pytest.approx(350, abs=60)  # 150 m more on both sides
+
+
+def test_the_task_shows_the_osm_way_and_not_the_ride(street):
+    street.way([(480, 0), (500, 6), (520, 0)], highway="footway")
+    geometry = the_one(street)["geometry"]
+    assert geometry["type"] == "LineString"
+    assert geometry["coordinates"] == [pytest.approx(degrees(*p), abs=2e-7) for p in ((480, 0), (500, 6), (520, 0))]
+
+
+def test_explicit_no_is_respected(street):
+    street.way([(480, 0), (520, 0)], highway="footway", bicycle="no")
+    assert find(street) == ([], {"mapped that way on purpose": 1})
+
+
+@pytest.mark.parametrize(("sign", "found"), [("DE:239", 0), ("DE:239,1022-10", 1), ("none", 1)])
+def test_the_sign_on_the_way_decides(street, sign, found):
+    street.way([(480, 0), (520, 0)], highway="footway", traffic_sign=sign)
+    assert len(find(street)[0]) == found
+
+
+def test_a_way_beside_it_is_enough(street):
+    street.way([(480, 0), (520, 0)], highway="footway")
+    street.way([(400, 0), (400, 30), (600, 30), (600, 0)], highway="cycleway")
+    # The cycleway needs its junctions with the street.
+    street.ways[0][1][:] = [street.node(*p) for p in ((0, 0), (400, 0), (480, 0))]
+    street.ways[1][1][:] = [street.node(*p) for p in ((520, 0), (600, 0), (1000, 0))]
+    assert find(street) == ([], {})
+
+
+def test_barrier_on_the_way(street):
+    street.way([(480, 0), (500, 0), (520, 0)], highway="residential")
+    node = street.node(500, 0, barrier="jersey_barrier")
+    r = the_one(street)
+    assert (r["id"], r["geometry"]["type"]) == (f"node/{node}@barrier", "Point")
+
+
+def test_ways_that_do_not_meet(street):
+    street.way([(480, 0), (508, 0)], highway="residential")
+    r = the_one(street)
+    assert r["kinds"] == ["connection"]
+    assert r["elements"][0]["metres"] == pytest.approx(12, abs=1)
+
+
+def test_nothing_on_the_map(world):
+    world.way([(0, 0), (450, 0)], highway="residential")
+    world.way([(560, 0), (1000, 0)], highway="residential")
+    world.ride([(0, 0), (1000, 0)], there=80, back=60)
+    r = the_one(world)
+    assert r["kinds"] == ["missing_way"]
+    assert r["id"].startswith("missing_way@")
+    assert r["elements"] == []
+
+
+@pytest.mark.parametrize(
+    ("edited", "found"), [(datetime(2023, 1, 1, tzinfo=UTC), 1), (datetime(2026, 10, 1, tzinfo=UTC), 0)]
+)
+def test_only_an_old_closure_is_a_question(street, edited, found):
+    street.way([(480, 0), (520, 0)], edited=edited, highway="construction", construction="residential")
+    records, _ = find(street)
+    assert [r["kinds"] for r in records] == [["closure"]] * found
+
+
+def test_few_rides_are_no_finding(street):
+    street.way([(480, 0), (520, 0)], highway="footway")
+    assert find(street, min_rides=200) == ([], {"too few rides": 1})
+
+
+# --- Oneway streets ---------------------------------------------------------
+
+
+def oneways(world):
+    net = world.net()
+    return findings.from_oneways(oneway.find(net, world.rides()), net, TODAY)
+
+
+def test_rides_against_a_oneway_street(world):
+    way = world.way([(0, 0), (150, 0), (300, 0)], highway="residential", oneway="yes", name="Marktgasse")
+    world.ride([(0, 0), (300, 0)], there=60, back=40)
+    [r] = oneways(world)
+    assert (r["id"], r["along"], r["against"], r["share"]) == (f"way/{way}@oneway", 60, 40, 0.4)
+    # The route to look at is the one against the direction.
+    assert r["route"]["start"] == pytest.approx(degrees(300, 0), abs=2e-6)
+
+
+@pytest.mark.parametrize("tags", [{"oneway__bicycle": "no"}, {"oneway__bicycle": "yes"}, {"cycleway": "opposite"}])
+def test_nothing_to_ask_when_it_is_mapped(world, tags):
+    world.way([(0, 0), (300, 0)], highway="residential", oneway="yes", **tags)
+    world.ride([(0, 0), (300, 0)], there=60, back=40)
+    assert oneways(world) == []
+
+
+def test_the_other_carriageway_explains_the_rides(world):
+    world.way([(0, 0), (300, 0)], highway="tertiary", oneway="yes", name="Allee")
+    world.way([(300, 15), (0, 15)], highway="tertiary", oneway="yes", name="Allee")
+    world.ride([(0, 0), (300, 0)], there=60, back=40)
+    assert oneways(world) == []
+
+
+def test_two_ways_of_one_street_are_one_finding(world):
+    world.way([(0, 0), (150, 0)], highway="residential", oneway="yes", name="Marktgasse")
+    world.way([(150, 0), (320, 0)], highway="residential", oneway="yes", name="Marktgasse")
+    world.ride([(0, 0), (320, 0)], there=60, back=40)
+    [r] = oneways(world)
+    assert len(r["elements"]) == 2
+
+
+def test_the_file_says_how_old_it_is(world):
+    world.way([(0, 0), (10, 0)], highway="residential")
+    assert world.net().as_of == AS_OF.strftime("%Y-%m-%dT%H:%M:%SZ")

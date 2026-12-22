@@ -1,0 +1,86 @@
+# radluecken
+
+Finds places in Germany where many people rode a bicycle but routers on today's OpenStreetMap network have to go round, and turns them into **MapRoulette tasks**.
+
+The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per street segment and direction. The network is a fresh Geofabrik extract. Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/vizsim/mapillary_trafficsigns).
+
+| Campaign | A task is | Typical fix |
+| --- | --- | --- |
+| `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
+| `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no` or `yes`, by the signs |
+
+## How a gap is found
+
+1. **Paths.** The segments are put together again to paths people rode, at every node along the strongest flow.
+2. **Test.** Can a bicycle router get along the path on today's network? Points every 60 m; a detour of more than 25 % + 150 m fails. The failing stretch is narrowed down.
+3. **Way beside it?** With 60 m of reach and 150 m more on both ends the test is repeated. If it passes, there is a usable way on the other side of the road, and nothing to do.
+4. **Cause.** A second search may use closed ways and jump up to 15 m. The rules it breaks along the ridden line are the cause: the OSM element a mapper has to look at.
+5. **On purpose?** `bicycle=no`, steps, a sign DE:239 or DE:250 on the way, works someone looked after within a year: the map is right, no task.
+6. **Second opinion.** Valhalla, built from the same extract, has to take a detour as well. The task links to that route on openstreetmap.org.
+
+Matching ways one to one does not work: the rides were snapped to the OSM network of about 2020, and only a quarter of the ridden segments in Berlin still lies on identical nodes.
+
+## Run it on GitHub
+
+1. **Search:** Actions → *Search Germany* → Run workflow, or push a tag `search-<date>`. The task files replace those on the branch [`results`](../../tree/results).
+2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work) and store it as the repository secret `MAPROULETTE_API_KEY`.
+3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
+
+Optional secret `MAPILLARY_ACCESS_TOKEN`: every task then links to the newest image that shows the spot, instead of the Mapillary map.
+
+## Run it locally
+
+Needs [uv](https://docs.astral.sh/uv/) and `osmium-tool`, about 15 GB of disk and 8 GB of memory.
+
+```bash
+uv sync
+uv run radluecken fetch --signs     # rides, OSM, traffic sign detections
+uv run radluecken run --jobs 2      # 166 boxes; goes on where it stopped
+uv run radluecken tasks             # data/out/tasks_gaps.ndjson, tasks_oneways.ndjson
+uv run radluecken upload gaps       # shows what would happen, --yes does it
+uv run radluecken publish gaps      # the same
+```
+
+The tokens come from the environment or from a git-ignored `config.json`, with the names used in mapillary_trafficsigns: `API_KEY_MAPROULETTE`, `ACCESS_TOKEN`.
+
+A single state is enough to try something: `run --pbf berlin-latest.osm.pbf --boundary berlin.geojson`.
+
+## The next round
+
+Run the search and the upload again. MapRoulette matches tasks by id, which names the OSM element and the question (`way/123@untagged`):
+
+- a spot that is still there keeps its task and its status, also "Not an issue"
+- an open task whose spot is gone is closed
+- a new spot becomes a new task
+
+The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata, so there is no id to keep.
+
+## Licences
+
+> [!IMPORTANT]
+> MOVEBIS is **CC BY-NC**, which does not fit the ODbL of OpenStreetMap. So the rides only say *where to look*. A task shows OSM elements, never the line of the rides, and asks mappers to enter only what they see on images or know from being there. Whether this use is fine should be settled with TU Dresden before the challenges go public.
+
+Grubitzsch P., Lißner S., Huber S., Springer T., [2021] Technische Universität Dresden, Professur für Rechnernetze und Professur für Verkehrsökologie.
+OSM data © OpenStreetMap contributors, ODbL. Sign detections © Mapillary, CC BY-SA 4.0.
+
+## What to keep in mind
+
+- Rides were recorded until 2020 and snapped to the OSM network of that time. A way that was never in OSM is not found.
+- People also ride where it is not allowed. "No" is a valid answer, and with the tag in place the spot does not come back.
+- `traffic_sign=*` is believed. A wrong sign on a way hides a gap.
+- A oneway street needs its rides on its own way. Main roads are left out, because there rides against the direction are mostly rides on the wrong side.
+
+## Code
+
+| Module | |
+| --- | --- |
+| `rules` | which way may a router use, and if not, why |
+| `network`, `rides`, `routing` | OSM and MOVEBIS as arrays, shortest paths (numba) |
+| `gaps`, `oneway` | the two searches |
+| `classify`, `findings` | question for a mapper or mapped on purpose; records |
+| `verify`, `evidence` | Valhalla; traffic signs and images |
+| `instructions`, `tasks`, `campaigns` | task texts, GeoJSON for API v3, names of the challenges |
+| `maproulette` | client for API v3 |
+| `regions`, `search`, `cli` | boxes, the run, the commands |
+
+`uv run pytest` runs the tests on a small made-up town, including the whole chain with Valhalla.

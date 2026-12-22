@@ -1,0 +1,54 @@
+# Bring the tasks on the branch "results" to MapRoulette (API v3).
+#
+# Needs the repository secret MAPROULETTE_API_KEY: a token for API v3 (mrt_...) from
+# https://maproulette.org/settings/tokens. By hand only.
+#
+#   show      what an upload would do; changes nothing
+#   upload    create the challenge (unlisted) or bring the existing one up to date
+#   publish   list the challenge publicly
+name: Upload to MapRoulette
+
+on:
+  workflow_dispatch:
+    inputs:
+      campaign:
+        type: choice
+        options: [gaps, oneways]
+      step:
+        type: choice
+        options: [show, upload, publish]
+        default: show
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upload
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  maproulette:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: results
+          path: data/out
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: ${{ inputs.step }} ${{ inputs.campaign }}
+        run: |
+          case "$STEP" in
+            show) uv run --locked radluecken upload "$CAMPAIGN" ;;
+            upload) uv run --locked radluecken upload "$CAMPAIGN" --yes ;;
+            publish) uv run --locked radluecken publish "$CAMPAIGN" --yes ;;
+          esac | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          CAMPAIGN: ${{ inputs.campaign }}
+          STEP: ${{ inputs.step }}
+          MAPROULETTE_API_KEY: ${{ secrets.MAPROULETTE_API_KEY }}
