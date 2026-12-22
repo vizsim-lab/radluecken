@@ -45,15 +45,16 @@ jobs:
         with:
           path: data/mapillary_trafficsigns
           key: signs-${{ env.OSM_RUN }}
-      - name: Count
+      - name: Look at the data behind the farm tracks
         run: |
-          free -g | head -2
-          uv run --locked python scripts/count_cycle_routes.py --known data/last/findings.json | tee "$RUNNER_TEMP/count.txt"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/coverage.csv" https://data.vizsim.de/mapillary_coverage/germany_osm-highways_mp-coverage_latest.csv
+          uv run --locked python scripts/probe_farm_tracks.py data/osm cycle_routes/spots.ndjson.gz "$RUNNER_TEMP/coverage.csv" data/mapillary_trafficsigns cycle_routes/probe | tee "$RUNNER_TEMP/count.txt"
           { echo '```'; cat "$RUNNER_TEMP/count.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/count.txt" cycle_routes/probe/log.txt
       - name: Keep the numbers on this branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add cycle_routes
-          git commit -q -m "Cycle routes counted, run $GITHUB_RUN_ID"
+          git commit -q -m "Farm tracks looked at, run $GITHUB_RUN_ID"
           git push origin HEAD:cycle-routes
