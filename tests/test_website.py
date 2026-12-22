@@ -1,5 +1,7 @@
 import json
 import re
+import shutil
+import subprocess
 from datetime import date
 
 import pytest
@@ -87,3 +89,15 @@ def test_page_and_builder_know_the_same_states_and_kinds():
 
     for word in [*website.SETTLED.values(), *instructions.TITLE]:
         assert re.search(rf"^  {word}: ", script, re.M), word
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_asterisks_in_code_are_no_emphasis():
+    script = (paths.WEBSITE / "app.js").read_text(encoding="utf-8")
+    part = script[script.index("// The part of Markdown") : script.index("// --- The ways around it")]
+    text = "`vehicle=*` und `access=*` sperren, **nur** *hier* [nicht](https://example.org/a)"
+    command = ["node", "-e", f"{part}\nconsole.log(markdown({json.dumps(text)}))"]
+    assert subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip() == (
+        "<p><code>vehicle=*</code> und <code>access=*</code> sperren, <b>nur</b> <i>hier</i> "
+        '<a href="https://example.org/a" target="_blank" rel="noopener">nicht</a></p>'
+    )

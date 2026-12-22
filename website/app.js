@@ -359,17 +359,22 @@ function openFromAddress() {
 }
 addEventListener("hashchange", openFromAddress);
 
-// The part of Markdown that the task texts use. Everything is escaped first.
+// The part of Markdown that the task texts use. Everything is escaped first, and what stands in
+// backticks is left alone: the asterisks of `vehicle=*` are no emphasis.
 const escaped = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const inline = (s) =>
-  escaped(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
+const styled = (s) =>
+  s
     .replace(
       /\[((?:[^[\]]|\[[^\]]*\])+)\]\((https:\/\/[^\s)]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener">$1</a>',
     )
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*])\*([^*]+)\*/g, "$1<i>$2</i>");
+const inline = (s) =>
+  escaped(s)
+    .split(/`([^`]+)`/)
+    .map((part, i) => (i % 2 ? `<code>${part}</code>` : styled(part)))
+    .join("");
 
 function markdown(text) {
   return text
