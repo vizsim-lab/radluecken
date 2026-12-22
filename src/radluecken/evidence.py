@@ -1,14 +1,8 @@
-"""What street-level imagery knows about a spot: detected traffic signs and the newest image.
-
-Both are optional. Signs come from the weekly files of vizsim/mapillary_trafficsigns, images
-from the Mapillary API (needs a token). With neither, a task links to the Mapillary map.
-"""
+"""Traffic signs that Mapillary detected close to a finding, from the weekly files of
+vizsim/mapillary_trafficsigns."""
 
 from __future__ import annotations
 
-import math
-import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -21,7 +15,6 @@ from shapely.geometry import shape
 
 from radluecken.network import METRIC_CRS
 
-GRAPH_URL = "https://graph.mapillary.com/"
 SIGNS_URL = "https://data.vizsim.de/mapillary_trafficsigns/"
 MANIFEST = "ml-ts_metadata.json"
 
@@ -36,8 +29,26 @@ SIGNS = {
 }
 # For a oneway street only the two signs that open it against the direction count.
 ONEWAY_SIGNS = frozenset({"1022-10", "1000-33"})
-SIGN_REACH_M = 25.0
+# Signs that answer the question of a task either way. They are no clue that bicycles may pass, but
+# an image that shows them is worth more than any other (images.py).
+ANSWERS = {
+    "regulatory--road-closed-to-vehicles--g3": "250",
+    "regulatory--no-motor-vehicles--g1": "260",
+    "regulatory--no-motor-vehicles-except-motorcycles--g1": "251",
+    "regulatory--no-bicycles--g1": "254",
+    "regulatory--pedestrians-only--g1": "239",
+}
+# The same for a oneway street: "no entry" where one drives out, the oneway sign where one drives in.
+ONEWAY_ANSWERS = {
+    "regulatory--no-entry--g1": "267",
+    "regulatory--one-way-left--g1": "220-10",
+    "regulatory--one-way-right--g1": "220-20",
+}
+NUMBER = SIGNS | ANSWERS | ONEWAY_ANSWERS
+REACH_M = 25.0
+ANSWER_REACH_M = 15.0  # closer, so that it is about this way and not about the next
 SEEN_WITHIN_YEARS = 3
+ANSWER_WITHIN_YEARS = 6
 
 
 # --- Traffic signs ----------------------------------------------------------
@@ -69,123 +80,69 @@ def _http_date(timestamp: float) -> str:
 
 
 def read_signs(folder: str | Path, today: date):
-    """The signs of SIGNS seen lately, as (metric points, numbers, last seen, feature ids)."""
-    since = today.replace(year=today.year - SEEN_WITHIN_YEARS, day=min(today.day, 28)).isoformat()
+    """The signs of NUMBER seen lately, as (metric points, degrees, numbers, last seen, feature ids)."""
+
+    def since(years):
+        return today.replace(year=today.year - years, day=min(today.day, 28)).isoformat()
+
     points, numbers, seen, ids = [], [], [], []
     files = sorted(Path(folder).glob("mapillary_traffic-signs_*_latest.parquet"))
     if not files:
         raise FileNotFoundError(f"no mapillary_traffic-signs_*_latest.parquet in {folder} (radluecken fetch --signs)")
+    oldest = {value: since(SEEN_WITHIN_YEARS if value in SIGNS else ANSWER_WITHIN_YEARS) for value in NUMBER}
     for file in files:
         t = pq.read_table(
-            file, columns=["id", "value", "last_seen_at", "geometry"], filters=[("value", "in", list(SIGNS))]
+            file, columns=["id", "value", "last_seen_at", "geometry"], filters=[("value", "in", list(NUMBER))]
         )
+        value, feature, wkb = t["value"].to_pylist(), t["id"].to_pylist(), t["geometry"].to_pylist()
         last = [str(d)[:10] for d in t["last_seen_at"].to_pylist()]
-        keep = [i for i, d in enumerate(last) if d >= since]
-        wkb = t["geometry"].to_pylist()
-        value, feature = t["value"].to_pylist(), t["id"].to_pylist()
+        keep = [i for i, d in enumerate(last) if d >= oldest[value[i]]]
         points += [wkb[i] for i in keep]
-        numbers += [SIGNS[value[i]] for i in keep]
+        numbers += [NUMBER[value[i]] for i in keep]
         seen += [last[i] for i in keep]
         ids += [str(feature[i]) for i in keep]
     lonlat = shapely.get_coordinates(shapely.from_wkb(np.array(points, object))) if points else np.empty((0, 2))
     x, y = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform(lonlat[:, 0], lonlat[:, 1])
-    return shapely.points(x, y), np.array(numbers), np.array(seen), np.array(ids)
+    return shapely.points(x, y), lonlat, np.array(numbers), np.array(seen), np.array(ids)
 
 
 def add_signs(records, signs) -> int:
-    """Put the signs close to each finding into record["signs"], the nearest of every number."""
-    points, numbers, seen, ids = signs
+    """Put the signs close to each finding into the record: into "signs" the nearest of every number
+    that says bicycles may ride here, into "look_at" those that answer the question either way.
+    Returns how many findings have the first kind.
+    """
+    points, lonlat, numbers, seen, ids = signs
     transform = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform
-    shapes = [shapely.transform(shape(r["geometry"]), transform, interleaved=False) for r in records]
-    i, j = shapely.STRtree(points).query(shapes, predicate="dwithin", distance=SIGN_REACH_M)
+    shapes = []
+    for r in records:
+        spot = shape(r["geometry"])
+        if r.get("gates"):  # the signs of a oneway street hang there, maybe a few houses further on
+            spot = shapely.union(spot, shapely.multipoints([g[:2] for side in r["gates"].values() for g in side]))
+        shapes.append(shapely.transform(spot, transform, interleaved=False))
+    i, j = shapely.STRtree(points).query(shapes, predicate="dwithin", distance=REACH_M)
     found = {}
     for a, b in zip(i.tolist(), j.tolist()):
-        if records[a]["campaign"] == "oneways" and numbers[b] not in ONEWAY_SIGNS:
-            continue
         found.setdefault(a, []).append((float(shapely.distance(shapes[a], points[b])), b))
+    good = set(SIGNS.values())
     for a, record in enumerate(records):
-        best = {}
-        for distance, b in sorted(found.get(a, [])):
-            best.setdefault(
-                numbers[b],
-                {"number": str(numbers[b]), "metres": round(distance), "last_seen": str(seen[b]), "id": str(ids[b])},
-            )
-        record["signs"] = list(best.values())
+        oneway = record["campaign"] == "oneways"
+        clues = ONEWAY_SIGNS if oneway else good
+        answers = set((ONEWAY_ANSWERS if oneway else ANSWERS).values())
+        nearest, look_at = {}, []
+        for metres, b in sorted(found.get(a, [])):
+            sign = {
+                "number": str(numbers[b]),
+                "metres": round(metres),
+                "last_seen": str(seen[b]),
+                "id": str(ids[b]),
+                "lon": round(float(lonlat[b][0]), 6),
+                "lat": round(float(lonlat[b][1]), 6),
+            }
+            if numbers[b] in clues and numbers[b] not in nearest:
+                nearest[numbers[b]] = sign
+            elif oneway and numbers[b] in clues | answers:
+                look_at.append(sign)  # which one hangs at the right end is for images.py to find out
+            elif numbers[b] in answers and metres <= ANSWER_REACH_M:
+                look_at.append(sign)
+        record["signs"], record["look_at"] = list(nearest.values()), look_at
     return sum(bool(r["signs"]) for r in records)
-
-
-# --- Images -----------------------------------------------------------------
-
-
-def add_images(records, token: str, workers: int = 8) -> int:
-    """Put the best image of each spot into record["image"]: one that shows a detected sign,
-    else the newest that looks at the spot. None where there is no image."""
-    if not token.startswith("MLY|"):  # never send a token meant for someone else
-        raise ValueError("MAPILLARY_ACCESS_TOKEN is no Mapillary token: those start with MLY|")
-    session = requests.Session()
-    session.headers["Authorization"] = f"OAuth {token}"
-    session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=workers))
-    with ThreadPoolExecutor(workers) as pool:
-        for record, image in zip(records, pool.map(lambda r: _image(session, r), records)):
-            record["image"] = image
-    return sum(bool(r["image"]) for r in records)
-
-
-def _image(session, record):
-    for sign in record.get("signs") or []:
-        answer = _get(session, sign["id"], {"fields": "images{id,captured_at}"})
-        images = (answer.get("images") or {}).get("data") or []
-        if images:
-            newest = max(images, key=lambda i: (i["captured_at"], str(i["id"])))
-            return {"id": str(newest["id"]), "date": _day(newest["captured_at"]), "sign": sign["number"]}
-    lon, lat = record["lon"], record["lat"]
-    dy, dx = 35 / 111_200, 35 / (111_200 * math.cos(math.radians(lat)))
-    answer = _get(
-        session,
-        "images",
-        {
-            "fields": "id,captured_at,computed_geometry,geometry,compass_angle,is_pano",
-            "limit": 500,
-            "bbox": f"{lon - dx:.6f},{lat - dy:.6f},{lon + dx:.6f},{lat + dy:.6f}",
-        },
-    )
-    image = newest_looking_at(answer.get("data") or [], lon, lat)
-    return image and {"id": str(image["id"]), "date": _day(image["captured_at"]), "sign": None}
-
-
-def newest_looking_at(images, lon: float, lat: float):
-    """The newest image that has the spot in view: a panorama, one within 6 m, or one that
-    looks within 60 degrees of it. None when there is none."""
-    seeing = []
-    for image in images:
-        place = image.get("computed_geometry") or image.get("geometry")
-        if not place:
-            continue
-        x, y = place["coordinates"]
-        east, north = (lon - x) * 111_200 * math.cos(math.radians(lat)), (lat - y) * 111_200
-        turn = abs((math.degrees(math.atan2(east, north)) - (image.get("compass_angle") or 0) + 180) % 360 - 180)
-        if image.get("is_pano") or math.hypot(east, north) <= 6 or turn <= 60:
-            seeing.append(image)
-    return max(seeing, key=lambda i: (i["captured_at"], str(i["id"])), default=None)
-
-
-def _get(session, what, params, tries=4):
-    """One request, repeated when the server is busy. A refused token ends the run."""
-    for attempt in range(tries):
-        try:
-            r = session.get(GRAPH_URL + what, params=params, timeout=60)
-            if r.status_code < 500 and r.status_code != 429:
-                if r.status_code == 404 or (r.status_code == 400 and "does not exist" in r.text):
-                    return {}  # a detection that is gone
-                r.raise_for_status()
-                return r.json()
-            error = f"HTTP {r.status_code}"
-        except requests.ConnectionError as e:
-            error = str(e)
-        if attempt < tries - 1:
-            time.sleep(2**attempt)
-    raise RuntimeError(f"Mapillary does not answer: {error}")
-
-
-def _day(milliseconds) -> str:
-    return datetime.fromtimestamp(milliseconds / 1000, UTC).date().isoformat()

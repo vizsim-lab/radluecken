@@ -69,7 +69,7 @@ def build(records, out: Path, states: dict[str, dict] | None = None, asked: date
                 "place": r.get("place"),
                 "name": next((e["name"] for e in r["elements"] if e.get("name")), None),
                 "route": next(iter(r.get("routes") or []), None),
-                "image": bool(r.get("image")),
+                "image": bool(r.get("images")),
                 "state": "open",
             }
             | (states or {}).get(r["id"], {})

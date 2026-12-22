@@ -1,0 +1,228 @@
+"""The Mapillary images a task links to: the newest ones that show what decides it.
+
+That is a sign most of the time. So an image on which the right sign was detected comes first, taken
+from its front and from close by. For a oneway street those are "no entry" where one drives out of it
+and the oneway sign where one drives in; what counts is the plate below them. Without a detected sign
+it is an image from where that sign could be read, else one that looks at the spot.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+
+import requests
+
+GRAPH_URL = "https://graph.mapillary.com/"
+FIELDS = "id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano"
+AROUND_M = 35.0  # half the side of the box in which images are looked for
+
+FAR_M = 30.0  # nothing on a sign can be read from further away
+GOOD_M = (3.0, 16.0)  # here it can, and the sign is not above the picture yet
+BEST_M = 9.0
+WORTH_DAYS = 730  # a good distance makes up for this much age
+SIGN_AT_GATE_M = 25.0
+
+DAY = 86_400_000  # captured_at is in milliseconds
+
+
+def add_images(records, token: str, workers: int = 8) -> int:
+    """Put the images of each finding into record["images"], best first; empty where there is none."""
+    mapillary = Mapillary(token, workers)
+    signs = [s["id"] for r in records for s in _signs(r)]
+    of_sign = mapillary.of_signs(dict.fromkeys(signs))
+
+    def choose(record):
+        return (_of_oneway if record.get("gates") else _of_gap)(record, of_sign, mapillary.around)
+
+    with ThreadPoolExecutor(workers) as pool:
+        for record, images in zip(records, pool.map(choose, records)):
+            record["images"] = images
+            record.pop("image", None)  # as it was called before
+    return sum(bool(r["images"]) for r in records)
+
+
+def _signs(record) -> list:
+    """Signs that say yes, then those that answer the question either way."""
+    return (record.get("signs") or []) + (record.get("look_at") or [])
+
+
+def _of_gap(record, of_sign, around) -> list:
+    for sign in _signs(record):
+        images = of_sign.get(sign["id"]) or []
+        image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
+        if image:
+            return [_entry(image, "spot", sign["number"])]
+    image = best(around(record["lon"], record["lat"]), record["lon"], record["lat"], detected=False)
+    return [_entry(image, "spot")] if image else []
+
+
+def _of_oneway(record, of_sign, around) -> list:
+    """One image of where the street ends and one of where it begins, else one from the street."""
+    out = [image for side in ("out", "in") if (image := _of_gate(record, side, of_sign, around))]
+    if not any(i["sign"] in PLATES for i in out):
+        # A plate for bicycles close by that does not hang at one of the gates: worth a look, too.
+        for sign in record.get("signs") or []:
+            image = best(of_sign.get(sign["id"]) or [], sign["lon"], sign["lat"])
+            if image:
+                out.append(_entry(image, "street", sign["number"]))
+                break
+    if not out:
+        image = best(around(record["lon"], record["lat"]), record["lon"], record["lat"], detected=False)
+        return [_entry(image, "street")] if image else []
+    # A plate for bicycles says it all, a sign that could carry one comes next.
+    return sorted(out, key=lambda i: (i["sign"] not in PLATES, i["sign"] is None))
+
+
+# Below "no entry" and the oneway sign: open to bicycles.
+PLATES = ("1022-10", "1000-33")
+# What can hang where one drives out of a oneway street and where one drives in, the best first.
+AT_GATE = {"out": (("1022-10",), ("267",)), "in": (("1000-33", "1022-10"), ("220-10", "220-20"))}
+
+
+def looks(side: str, number: str | None, travel: float) -> list[float]:
+    """In which direction one looks at the front of a sign of this street, given its direction of travel.
+
+    "No entry" faces those who come against the direction. The oneway sign stands along the street, so
+    one reads it from the side, with the arrow pointing where the street leads.
+    """
+    if side == "out":
+        return [travel + 180]
+    if number == "220-10":  # arrow to the left
+        return [travel + 90]
+    if number == "220-20":  # arrow to the right
+        return [travel - 90]
+    return [travel + 90, travel - 90]
+
+
+def _of_gate(record, side, of_sign, around):
+    gates = record["gates"][side]
+    for numbers in AT_GATE[side]:
+        found = []
+        for sign in _signs(record):
+            number, lon, lat = sign["number"], sign["lon"], sign["lat"]
+            for x, y, travel in gates if number in numbers else ():
+                if _distance(x, y, lon, lat) <= SIGN_AT_GATE_M:
+                    images = _seen(of_sign.get(sign["id"]) or [], lon, lat, looks(side, number, travel))
+                    found += [(merit, image, number) for merit, image in images]
+        if found:
+            _, image, number = max(found, key=lambda f: f[0])
+            return _entry(image, side, number)
+    found = []
+    for lon, lat, travel in gates:
+        found += _seen(around(lon, lat), lon, lat, looks(side, None, travel), within=40, detected=False)
+    return _entry(max(found, key=lambda f: f[0])[1], side) if found else None
+
+
+def best(images, lon: float, lat: float, look=None, within: float = 60, detected: bool = True):
+    """The image that shows this place best, None when none does."""
+    return max(_seen(images, lon, lat, look, within, detected), key=lambda f: f[0], default=(None, None))[1]
+
+
+def _seen(images, lon, lat, look=None, within=60, detected=True) -> list:
+    """The images that show a place, each with how good it is for that: (merit, image).
+
+    `look` are the directions one may look in to see the front, `within` how far off that may be. When
+    nothing was `detected` in the image, the camera has to point at the place, too.
+    """
+    out = []
+    for image in images:
+        place = image.get("computed_geometry") or image.get("geometry")
+        if not place:
+            continue
+        x, y = place["coordinates"]
+        metres = _distance(x, y, lon, lat)
+        if metres > FAR_M:
+            continue
+        pano = bool(image.get("is_pano"))
+        heading = image.get("computed_compass_angle")
+        heading = image.get("compass_angle") if heading is None else heading
+        # Closer than two metres the direction to the place means nothing any more.
+        towards = _bearing(x, y, lon, lat) if metres >= 2 else None if pano else heading
+        if look and towards is not None and min(_apart(towards, d) for d in look) > within:
+            continue
+        if not detected and not pano and metres > 6 and (heading is None or _apart(heading, towards) > 40):
+            continue
+        good = GOOD_M[0] <= metres <= GOOD_M[1]
+        day = image["captured_at"] // DAY - (0 if good else WORTH_DAYS)
+        out.append(((day, -abs(metres - BEST_M), str(image["id"])), image))
+    return out
+
+
+def _age(image):
+    return image["captured_at"], str(image["id"])
+
+
+def _entry(image, where, sign=None) -> dict:
+    day = datetime.fromtimestamp(image["captured_at"] / 1000, UTC).date().isoformat()
+    return {"id": str(image["id"]), "date": day, "sign": sign, "where": where}
+
+
+def _distance(lon, lat, to_lon, to_lat) -> float:
+    east = (to_lon - lon) * 111_320 * math.cos(math.radians(lat))
+    return math.hypot(east, (to_lat - lat) * 111_320)
+
+
+def _bearing(lon, lat, to_lon, to_lat) -> float:
+    """Degrees clockwise from north."""
+    east = (to_lon - lon) * math.cos(math.radians(lat))
+    return math.degrees(math.atan2(east, to_lat - lat)) % 360
+
+
+def _apart(a: float, b: float) -> float:
+    return abs((a - b + 180) % 360 - 180)
+
+
+class Mapillary:
+    """The two questions to the Graph API, asked in parallel."""
+
+    def __init__(self, token: str, workers: int = 8):
+        if not token.startswith("MLY|"):  # never send a token meant for someone else
+            raise ValueError("MAPILLARY_ACCESS_TOKEN is no Mapillary token: those start with MLY|")
+        self.workers = workers
+        self.session = requests.Session()
+        self.session.headers["Authorization"] = f"OAuth {token}"
+        self.session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=workers))
+
+    def of_signs(self, ids, at_once: int = 20) -> dict[str, list]:
+        """The images on which each sign was detected."""
+        ids = [str(i) for i in ids]
+        fields = {"fields": f"images{{{FIELDS}}}"}
+
+        def ask(some):
+            answer = self._get("", {"ids": ",".join(some)} | fields)
+            if answer is None:  # one of them is gone, and then the answer is an error for all
+                answer = {i: self._get(i, fields) for i in some}
+            return {i: ((a or {}).get("images") or {}).get("data") or [] for i, a in answer.items()}
+
+        found = {}
+        with ThreadPoolExecutor(self.workers) as pool:
+            for some in pool.map(ask, [ids[i : i + at_once] for i in range(0, len(ids), at_once)]):
+                found |= some
+        return found
+
+    def around(self, lon: float, lat: float) -> list:
+        dy, dx = AROUND_M / 111_320, AROUND_M / (111_320 * math.cos(math.radians(lat)))
+        box = f"{lon - dx:.6f},{lat - dy:.6f},{lon + dx:.6f},{lat + dy:.6f}"
+        return (self._get("images", {"fields": FIELDS, "limit": 1000, "bbox": box}) or {}).get("data") or []
+
+    def _get(self, what, params, tries=5):
+        """The answer; None when what was asked for does not exist. A refused token ends the run."""
+        for attempt in range(tries):
+            try:
+                r = self.session.get(GRAPH_URL + what, params=params, timeout=120)
+                if r.ok:
+                    return r.json()
+                if r.status_code in (400, 404) and re.search("do(es)? not exist", r.text):
+                    return None
+                if r.status_code < 500 and r.status_code != 429 and "request limit" not in r.text:
+                    r.raise_for_status()
+                error = f"HTTP {r.status_code}"
+            except (requests.ConnectionError, requests.Timeout) as e:
+                error = type(e).__name__
+            if attempt < tries - 1:
+                time.sleep(2**attempt)
+        raise RuntimeError(f"Mapillary does not answer: {error}")

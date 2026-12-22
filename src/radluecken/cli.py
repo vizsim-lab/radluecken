@@ -148,7 +148,7 @@ def _bounds(area):
 def tasks_(args):
     from datetime import date
 
-    from radluecken import evidence, search, tasks
+    from radluecken import evidence, images, search, tasks
 
     if args.findings:
         about = json.loads(args.findings.read_text(encoding="utf-8"))
@@ -164,7 +164,7 @@ def tasks_(args):
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
         try:
-            print(f"images for {evidence.add_images(records, token)} of {len(records)} findings")
+            print(f"images for {images.add_images(records, token)} of {len(records)} findings")
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
     args.out.mkdir(parents=True, exist_ok=True)

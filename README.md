@@ -39,7 +39,7 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 
 High priority goes to spots with a clue that bicycles may pass: a signed cycle route (`route=bicycle`) runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33.
 
-Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to the newest image that shows the spot, instead of the Mapillary map. Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
+Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to images instead of the Mapillary map: the newest one on which a sign close by was detected that decides the question, else one that looks at the spot. For a oneway street that is one of each end, because there hang the signs: "no entry" (267) where one drives out, the oneway sign (220) where one drives in, both seen from their front. `samples.jpg` on the branch `results` shows some of the choice. Spots without an image are marked as "only with local knowledge" and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 
 The changesets of each campaign carry a hashtag of their own (`campaigns.py`). The challenges are created in the home project of the token's owner and can be moved to another one on the website; later uploads still find them.
 
@@ -99,7 +99,7 @@ The upload stops when it would close more than half of the open tasks. The chall
 | `network`, `rides`, `routing` | OSM and MOVEBIS as arrays, shortest paths (numba) |
 | `gaps`, `oneway` | the two searches |
 | `classify`, `findings` | question for a mapper or mapped on purpose; records |
-| `verify`, `evidence` | Valhalla; traffic signs and images |
+| `verify`, `evidence`, `images` | Valhalla; traffic signs; Mapillary images |
 | `instructions`, `tasks`, `campaigns` | task texts, GeoJSON for API v3, names of the challenges |
 | `maproulette` | client for API v3 |
 | `website` | the data of the page in `website/` |

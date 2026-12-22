@@ -1,0 +1,188 @@
+"""A street that leads north, seen from everywhere around it."""
+
+import math
+
+import pytest
+from records import gap, street
+
+from radluecken import images
+
+LON, LAT = 13.4, 52.5
+DAY = 86_400_000
+YEAR = 365 * DAY
+
+
+def at(east=0.0, north=0.0):
+    return [LON + east / (111_320 * math.cos(math.radians(LAT))), LAT + north / 111_320]
+
+
+def image(number, east=0.0, north=0.0, heading=0.0, captured=10 * YEAR, pano=False):
+    return {
+        "id": number,
+        "captured_at": captured,
+        "compass_angle": 77.0,  # only the computed one counts when there is one
+        "computed_compass_angle": heading,
+        "is_pano": pano,
+        "computed_geometry": {"type": "Point", "coordinates": at(east, north)},
+    }
+
+
+def sign(number, ident, east=0.0, north=0.0):
+    lon, lat = at(east, north)
+    return {"number": number, "metres": 3, "last_seen": "2026-06-01", "id": ident, "lon": lon, "lat": lat}
+
+
+def picked(*seen, look=None, detected=False):
+    found = images.best(seen, LON, LAT, look, detected=detected)
+    return found and found["id"]
+
+
+def test_the_newest_image_that_looks_at_the_spot():
+    south = {"north": -10}
+    away, panorama = image("looks away", **south, heading=180), image("panorama", **south, heading=180, pano=True)
+    assert picked() is None
+    assert picked(image("old", **south, captured=YEAR), image("new", **south)) == "new"
+    assert picked(away) is None
+    assert picked(away, panorama) == "panorama"
+    assert picked(image("too far", north=-40)) is None
+
+
+def test_a_good_distance_makes_up_for_some_age():
+    near, far = image("near", north=-10, captured=9 * YEAR), image("far", north=-25)
+    assert picked(near, far) == "near"
+    assert picked(near | {"captured_at": 7 * YEAR}, far) == "far"
+    # Of one drive the image at a good distance to read the sign.
+    drive = [image(f"{m} m", north=-m, captured=10 * YEAR + 60_000 * (20 - m)) for m in (20, 15, 10, 5)]
+    assert picked(*drive) == "10 m"
+
+
+def test_the_front_of_a_sign_is_seen_from_one_side_only():
+    from_south, from_north = image("from south", north=-10), image("from north", north=10, heading=180)
+    assert picked(from_south, from_north, look=[180], detected=True) == "from north"
+    assert picked(from_south, look=[180], detected=True) is None
+
+
+@pytest.mark.parametrize(
+    ("side", "number", "east", "north"),
+    [
+        ("out", "267", 0, 10),  # the street leads north, so its end is read coming from the north
+        ("in", "220-20", 10, 0),  # an arrow to the right leads north for someone who looks west
+        ("in", "220-10", -10, 0),  # one to the left for someone who looks east
+    ],
+)
+def test_from_where_the_signs_of_a_street_are_read(side, number, east, north):
+    [look] = images.looks(side, number, 0)
+    towards = math.degrees(math.atan2(-east, -north))
+    assert (look - towards) % 360 == pytest.approx(0)
+
+
+def oneway(**changes):
+    """100 m to the north, from the origin."""
+    middle = at(0, 50)
+    return street(lon=middle[0], lat=middle[1], gates={"in": [[*at(), 0]], "out": [[*at(0, 100), 0]]}, **changes)
+
+
+def nothing(lon, lat):
+    return []
+
+
+def test_one_image_of_each_end():
+    record = oneway(look_at=[sign("267", "end", 4, 98), sign("220-20", "begin", 5, 3), sign("267", "other", 6, 103)])
+    of_sign = {
+        "end": [image("shows no entry", 0, 110, 170), image("its back", 0, 90)],
+        "begin": [image("shows the arrow", 15, 0, 275)],
+        "other": [image("the street across", -8, 104, 95)],
+    }
+    assert images._of_oneway(record, of_sign, nothing) == [
+        {"id": "shows no entry", "date": "1979-12-30", "sign": "267", "where": "out"},
+        {"id": "shows the arrow", "date": "1979-12-30", "sign": "220-20", "where": "in"},
+    ]
+
+
+def test_a_plate_for_bicycles_comes_first():
+    no_entry = {"end": [image("no entry", 0, 110, 170)]}
+    record = oneway(signs=[sign("1000-33", "plate", 5, 3)], look_at=[sign("267", "end", 4, 98)])
+    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 15, 0, 275)]}, nothing)
+    assert [(i["id"], i["where"]) for i in found] == [("plate", "in"), ("no entry", "out")]
+    # One in the middle of the street is worth a look, even if it may be about something else.
+    record = oneway(signs=[sign("1022-10", "plate", 5, 50)], look_at=[sign("267", "end", 4, 98)])
+    found = images._of_oneway(record, no_entry | {"plate": [image("plate", 0, 40)]}, nothing)
+    assert [(i["id"], i["where"]) for i in found] == [("plate", "street"), ("no entry", "out")]
+
+
+def test_without_a_detected_sign_the_view_into_the_street():
+    asked = []
+
+    def around(lon, lat):
+        asked.append((lon, lat))
+        return [image("into the street", 0, 112, 180), image("out of it", 0, 92, 0), image("in the middle", 0, 45)]
+
+    [found] = images._of_oneway(oneway(), {}, around)
+    assert (found["id"], found["sign"], found["where"]) == ("into the street", None, "out")
+    assert asked == [tuple(at(0, 100)), tuple(at())]
+    [found] = images._of_oneway(oneway(), {}, lambda lon, lat: [image("in the middle", 0, 45)])
+    assert (found["id"], found["where"]) == ("in the middle", "street")
+    assert images._of_oneway(oneway(), {}, nothing) == []
+
+
+def test_a_gap_shows_the_sign_beside_it():
+    record = gap(lon=LON, lat=LAT, signs=[], look_at=[sign("239", "s", 2, 2)])
+    [found] = images._of_gap(record, {"s": [image("with the sign", 0, -8)]}, lambda lon, lat: [image("newer", 0, -9)])
+    assert (found["id"], found["sign"], found["where"]) == ("with the sign", "239", "spot")
+    [found] = images._of_gap(record, {}, lambda lon, lat: [image("of the spot", 0, -9)])
+    assert (found["id"], found["sign"]) == ("of the spot", None)
+
+
+class Session:
+    """Mapillary with prepared answers."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def get(self, url, params, timeout):
+        self.calls.append((url, params))
+        status, body = self.answers.pop(0)
+
+        def refuse(_):
+            raise RuntimeError(f"HTTP {status}")
+
+        members = {"status_code": status, "ok": status < 400, "text": str(body)}
+        return type("Response", (), members | {"json": lambda _: body, "raise_for_status": refuse})()
+
+
+def mapillary(*answers):
+    client = images.Mapillary("MLY|1|a", workers=1)
+    client.session = Session(list(answers))
+    return client
+
+
+def error(status, message):
+    return status, {"error": {"message": message}}
+
+
+def test_a_sign_that_is_gone_does_not_spoil_the_others():
+    client = mapillary(
+        error(400, "Some of the aliases you requested do not exist: 2"),
+        (200, {"images": {"data": [image("a")]}}),
+        error(400, "Object with ID '2' does not exist"),
+    )
+    found = client.of_signs(["1", "2"])
+    assert [i["id"] for i in found["1"]] == ["a"] and found["2"] == []
+    assert client.session.calls[0][1]["ids"] == "1,2"
+
+
+def test_a_busy_server_is_asked_again(monkeypatch):
+    monkeypatch.setattr(images.time, "sleep", lambda s: None)
+    client = mapillary((429, {}), error(403, "Application request limit reached"), (200, {"data": []}))
+    assert client.around(LON, LAT) == []
+    url, params = client.session.calls[2]
+    west, south, east, north = (float(v) for v in params["bbox"].split(","))
+    assert url == "https://graph.mapillary.com/images"
+    assert west < LON < east and south < LAT < north
+    with pytest.raises(RuntimeError, match="401"):
+        mapillary(error(401, "Invalid token")).around(LON, LAT)
+
+
+def test_a_token_for_something_else_is_never_sent():
+    with pytest.raises(ValueError, match="no Mapillary token"):
+        images.add_images([gap()], "mrt_test")

@@ -13,7 +13,7 @@ import numpy as np
 import pyproj
 import shapely
 
-from radluecken import classify, rules
+from radluecken import classify, oneway, rules
 from radluecken.gaps import BARRIER, CONNECTION, MISSING_WAY, NAME
 from radluecken.network import METRIC_CRS, Network
 
@@ -279,6 +279,11 @@ def from_oneways(table, net: Network, as_of: date):
                 ],
                 "routes": _routes(net, z.ways),
                 "reasons": ["oneway"],
+                # Where one drives in and out: longitude, latitude and direction of travel there.
+                "gates": {
+                    side: [[*_degrees(x, y), round(travel)] for x, y, travel in found]
+                    for side, found in oneway.gates(net, z.ways).items()
+                },
                 "as_of": as_of.isoformat(),
             }
         )

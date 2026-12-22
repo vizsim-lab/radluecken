@@ -87,6 +87,17 @@ class Network:
         return np.arange(self._way_offs[way], self._way_offs[way + 1])
 
     @cached_property
+    def _node_offs(self):
+        ends = np.concatenate([self.sa, self.sb])
+        offs = np.concatenate([[0], np.cumsum(np.bincount(ends, minlength=len(self.x)))])
+        return offs, np.argsort(ends, kind="stable") % max(len(self.sa), 1)
+
+    def segments_at(self, node: int) -> np.ndarray:
+        """The segments that begin or end at a node, of all ways."""
+        offs, segments = self._node_offs
+        return segments[offs[node] : offs[node + 1]]
+
+    @cached_property
     def lines(self) -> np.ndarray:
         """Every segment as a line."""
         a, b = np.stack([self.x[self.sa], self.y[self.sa]], 1), np.stack([self.x[self.sb], self.y[self.sb]], 1)

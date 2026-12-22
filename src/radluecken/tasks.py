@@ -20,8 +20,20 @@ PRIORITIES = ("high", "medium", "low")
 
 def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
-    if instructions.looked_without_result(record):
+    images = record.get("images")
+    if images == []:
         return "low"  # only for people who know the place
+    out = _urgency(record)
+    if out == "high" and record["campaign"] == "oneways" and images and not any(map(_shows_an_end, images)):
+        return "medium"  # nothing to decide it by yet, the signs hang at the ends
+    return out
+
+
+def _shows_an_end(image) -> bool:
+    return image["where"] != "street" or image["sign"] is not None
+
+
+def _urgency(record) -> str:
     if record.get("signs"):
         return "high"  # a sign says bicycles may ride here
     if record["campaign"] == "oneways":
@@ -63,8 +75,8 @@ def feature(record) -> dict:
         properties["cycle_route"] = "; ".join(record["routes"])
     if record.get("signs"):
         properties["signs"] = ",".join(s["number"] for s in record["signs"])
-    if record.get("image"):
-        properties["image_id"] = record["image"]["id"]
+    if record.get("images"):
+        properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}
 
 

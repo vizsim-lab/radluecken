@@ -37,6 +37,21 @@ SAID = (
 
 COLUMNS = ("way", "ways", "length", "along", "against", "share", "x", "y")
 
+# From these someone can turn into the street, so there are signs where one meets it. Not from a
+# crossing or a sidewalk, and private driveways have none.
+JOINS = (
+    STREETS
+    | {"primary", "secondary", "trunk", "primary_link", "secondary_link", "tertiary_link", "cycleway"}
+    | {
+        "service",
+        "track",
+        "road",
+        "busway",
+    }
+)
+PRIVATE = frozenset({"driveway", "parking_aisle", "drive-through", "emergency_access"})
+GATE_WITHIN_M = 300.0
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -54,7 +69,7 @@ def candidates(net: Network) -> np.ndarray:
     for w, t in enumerate(net.tags):
         if t.get("highway") not in STREETS or t.get("junction") in ("roundabout", "circular"):
             continue
-        if {int(net.fwd[w]), int(net.bwd[w])} != {rules.OPEN, rules.ONEWAY}:
+        if not is_oneway(net, w):
             continue
         if any(t.get(k) for k in SAID):
             continue
@@ -102,6 +117,80 @@ def find(net: Network, rides: Rides, in_area=None, e: Settings = Settings()) -> 
         t[f"m_{name}"] = metres
         t[name] = np.round(rides_m / np.maximum(np.maximum(metres, 0.8 * length), 1)).astype(int)
     return _merge_streets(t, net, e)
+
+
+def gates(net: Network, ways) -> dict[str, list]:
+    """Where one drives into a oneway stretch ("in") and out of it ("out"): there hang the signs.
+
+    OSM splits streets for many reasons, so from the ends of the stretch it goes on along the street
+    until another one joins or the oneway street is over. Each gate is x, y and the direction of
+    travel there, in degrees clockwise from north.
+    """
+    steps = {}  # node -> next node, in the direction of travel
+    for w in ways:
+        for a, b in _travel(net, w):
+            steps[a] = b
+    back = {b: a for a, b in steps.items()}
+    out = {"in": [], "out": []}
+    for side, begins, onward, inward in (
+        ("out", sorted(set(back) - set(steps)), True, back),
+        ("in", sorted(set(steps) - set(back)), False, steps),
+    ):
+        for node in begins:
+            path = [node]  # from the gate back into the street
+            while path[-1] in inward and _long(net, path) < 15 and len(path) < 200:
+                path.append(inward[path[-1]])
+            seen, gone = set(ways), 0.0
+            while gone < GATE_WITHIN_M:
+                here = path[0]
+                around = {int(net.sw[s]) for s in net.segments_at(here).tolist()}
+                following = [
+                    (w, b if onward else a)
+                    for w in sorted(around)
+                    if is_oneway(net, w)
+                    for a, b in _travel(net, w)
+                    if (a if onward else b) == here and (b if onward else a) not in path
+                ]
+                others = around - seen - {w for w, _ in following[:1]}
+                if len(following) != 1 or any(_joins(net.tags[w]) for w in others):
+                    break
+                way, node = following[0]
+                seen.add(way)
+                gone += float(np.hypot(net.x[node] - net.x[here], net.y[node] - net.y[here]))
+                path.insert(0, node)
+            # Towards the gate for "out", away from it for "in": always the direction of travel.
+            far = path[1]
+            for node in path[1:]:
+                far = node
+                if np.hypot(net.x[node] - net.x[path[0]], net.y[node] - net.y[path[0]]) >= 12:
+                    break
+            dx, dy = net.x[path[0]] - net.x[far], net.y[path[0]] - net.y[far]
+            if side == "in":
+                dx, dy = -dx, -dy
+            out[side].append(
+                (float(net.x[path[0]]), float(net.y[path[0]]), float(np.degrees(np.arctan2(dx, dy)) % 360))
+            )
+    return out
+
+
+def is_oneway(net: Network, way: int) -> bool:
+    return {int(net.fwd[way]), int(net.bwd[way])} == {rules.OPEN, rules.ONEWAY}
+
+
+def _travel(net, way):
+    """The segments of a oneway street as (from node, to node) in the direction of travel."""
+    s = net.segments(way)
+    a, b = net.sa[s].tolist(), net.sb[s].tolist()
+    return list(zip(a, b)) if net.fwd[way] == rules.OPEN else list(zip(b, a))
+
+
+def _joins(tags) -> bool:
+    return tags.get("highway") in JOINS and tags.get("service") not in PRIVATE
+
+
+def _long(net, path) -> float:
+    x, y = net.x[path], net.y[path]
+    return float(np.hypot(np.diff(x), np.diff(y)).sum())
 
 
 def _merge_streets(t, net, e):

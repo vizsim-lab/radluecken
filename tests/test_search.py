@@ -183,6 +183,22 @@ def test_the_line_runs_in_the_direction_of_the_street(world, oneway_tag, first):
     assert r["geometry"]["coordinates"][0] == pytest.approx(degrees(*first), abs=2e-6)
 
 
+@pytest.mark.parametrize("oneway_tag", ["yes", "-1"])
+def test_the_signs_of_a_street_hang_where_another_one_meets_it(world, oneway_tag):
+    """OSM splits it at 40 and 200 m, but one drives in at 0 and out at 240 m."""
+    for part in ([(0, 0), (40, 0)], [(40, 0), (120, 0), (200, 0)], [(200, 0), (240, 0), (300, 0)]):
+        world.way(part if oneway_tag == "yes" else part[::-1], highway="residential", oneway=oneway_tag)
+    world.way([(0, -50), (0, 0), (0, 50)], highway="residential")
+    world.way([(240, 0), (240, 80)], highway="residential")
+    world.way([(200, 0), (200, 20)], highway="footway")  # nobody turns in from here
+    world.way([(120, 0), (120, 20)], highway="service", service="driveway")
+    world.ride([(40, 0), (200, 0)], there=60, back=60)
+    [r] = oneways(world)
+    [[*begin, east]], [[*end, also_east]] = r["gates"]["in"], r["gates"]["out"]
+    assert begin == pytest.approx(degrees(0, 0), abs=2e-6) and end == pytest.approx(degrees(240, 0), abs=2e-6)
+    assert east == also_east == pytest.approx(90, abs=1)
+
+
 @pytest.mark.parametrize("tags", [{"oneway__bicycle": "no"}, {"oneway__bicycle": "yes"}, {"cycleway": "opposite"}])
 def test_nothing_to_ask_when_it_is_mapped(world, tags):
     world.way([(0, 0), (300, 0)], highway="residential", oneway="yes", **tags)

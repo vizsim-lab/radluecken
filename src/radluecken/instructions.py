@@ -9,7 +9,7 @@ from datetime import date
 from urllib.parse import quote
 
 from radluecken import classify
-from radluecken.evidence import SIGNS
+from radluecken.evidence import ANSWERS, ONEWAY_ANSWERS, SIGNS
 
 # A hard line break in Markdown is two spaces at the end of a line. A constant, because
 # editors trim trailing spaces.
@@ -249,32 +249,52 @@ def _check(record) -> str:
 
 def looked_without_result(record) -> bool:
     """Whether Mapillary was asked for an image and has none. Without a token nobody asked."""
-    return "image" in record and not record["image"]
+    return "images" in record and not record["images"]
+
+
+# What an image shows, by where it was taken and the sign on it. The plate below the sign decides.
+IMAGE = {
+    "spot": "Mapillary-Bild anzeigen",
+    "out": "Mapillary-Bild vom Ende der Straße",
+    "in": "Mapillary-Bild vom Anfang der Straße",
+    "street": "Mapillary-Bild aus der Straße",
+}
+SHOWS = {
+    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt. Hängt „Radverkehr frei“ darunter?",
+    "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt. Hängt „Radverkehr im Gegenverkehr“ darunter?",
+    "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt.",
+    "1000-33": "Hier wurde „Radverkehr im Gegenverkehr“ (1000-33) erkannt.",
+}
+SHOWS["220-20"] = SHOWS["220-10"]
+VIEW = {
+    "spot": "Blick auf die Stelle.",
+    "out": "Blick in die Straße hinein, gegen die Einbahnrichtung.",
+    "in": "Blick auf die Einmündung.",
+    "street": "Die Schilder hängen am Anfang und am Ende der Straße: Klicke dich von hier aus dorthin.",
+}
 
 
 def _image_line(record) -> str:
-    highlight = "".join(f"&trafficSign[]={value}" for value in SIGNS)
-    image = record.get("image")
-    signs = record.get("signs") or []
-    if image:
+    classes = SIGNS | (ONEWAY_ANSWERS if record["campaign"] == "oneways" else ANSWERS)
+    highlight = "".join(f"&trafficSign[]={value}" for value in classes)
+    lines = []
+    for image in record.get("images") or []:
         url = f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}"
-        shows = (
-            f"Das ist die neueste Aufnahme, auf der das Zeichen {image['sign']} erkannt wurde"
-            if image["sign"]
-            else "Das ist die neueste Aufnahme mit Blick auf die Stelle"
-        )
-        line = f"- 📷 [**Mapillary-Bild anzeigen**]({url}){BR}\n({shows}: **{_date(image['date'])}**.)"
-    else:
+        sign = image["sign"]
+        shows = SHOWS.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
+        taken = f"Aufgenommen am **{_date(image['date'])}**."
+        lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({url}){BR}\n({shows} {taken})")
+    if not lines:
         url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
-        line = f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Radverkehrs-Schilder hier.)"
         if looked_without_result(record):
-            line = f"{NO_IMAGE}\n\n{line}"
-    if signs:
+            lines.append(NO_IMAGE)
+        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
+    if record.get("signs"):
         found = ", ".join(
-            f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})" for s in signs
+            f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})" for s in record["signs"]
         )
-        line += f"\n\n- 🚲 Mapillary hat hier Radverkehrs-Schilder erkannt: {found}"
-    return line
+        lines.append(f"- 🚲 Mapillary hat hier Radverkehrs-Schilder erkannt: {found}")
+    return "\n\n".join(lines)
 
 
 def _map_lines(record) -> str:

@@ -83,9 +83,13 @@ def test_an_element_with_two_problems_is_listed_once():
     assert "**Außerdem:** Zwei Wege treffen sich hier" in text
 
 
+def seen(number, where, sign=None):
+    return {"id": number, "date": "2026-09-12", "sign": sign, "where": where}
+
+
 def test_hard_line_breaks_survive():
     """Two spaces at the end of a line; without them the note runs on from the link."""
-    lines = instructions.text(gap(image={"id": "123", "date": "2026-09-12", "sign": None})).splitlines()
+    lines = instructions.text(gap(images=[seen("123", "spot")])).splitlines()
     for link in ("Mapillary-Bild anzeigen", "TILDA ansehen", "Fahrrad-Route auf openstreetmap.org"):
         i = next(i for i, line in enumerate(lines) if link in line)
         assert lines[i].endswith("  ") and lines[i + 1].startswith("(")
@@ -93,18 +97,37 @@ def test_hard_line_breaks_survive():
 
 def test_image_and_signs():
     with_image = gap(
-        image={"id": "3201522749994681", "date": "2026-09-12", "sign": "240"},
+        images=[seen("3201522749994681", "spot", "240")],
         signs=[{"number": "240", "metres": 8, "last_seen": "2026-09-12", "id": "1"}],
     )
     text = instructions.text(with_image)
-    assert "pKey=3201522749994681" in text and "Zeichen 240 erkannt wurde: **12.09.2026**" in text
+    assert "pKey=3201522749994681" in text
+    assert "(Hier wurde das Zeichen 240 erkannt. Aufgenommen am **12.09.2026**.)" in text
     assert "Mapillary-Karte öffnen" in instructions.text(gap())  # without a token: the map
 
 
 def test_without_an_image_a_task_is_for_people_who_know_the_place():
-    assert "Nur mit Ortskenntnis" in instructions.text(gap(image=None))
-    assert tasks.priority(gap(image=None)) == "low"
+    assert "Nur mit Ortskenntnis" in instructions.text(gap(images=[]))
+    assert tasks.priority(gap(images=[])) == "low"
     assert "Nur mit Ortskenntnis" not in instructions.text(gap())  # nobody asked for an image
+
+
+def test_the_images_of_a_oneway_street_say_which_end_they_show():
+    record = street(images=[seen("1", "out", "267"), seen("2", "in")])
+    text = instructions.text(record)
+    assert "[**Mapillary-Bild vom Ende der Straße**](https://www.mapillary.com/app/?pKey=1&" in text
+    assert (
+        "„Verbot der Einfahrt“ (267) erkannt. Hängt „Radverkehr frei“ darunter? Aufgenommen am **12.09.2026**" in text
+    )
+    assert "[**Mapillary-Bild vom Anfang der Straße**](https://www.mapillary.com/app/?pKey=2&" in text
+    assert tasks.feature(record)["properties"]["image_id"] == "1"
+
+
+def test_a_street_whose_ends_nobody_photographed_can_wait():
+    record = street(against=45)
+    assert tasks.priority(record) == tasks.priority(record | {"images": [seen("1", "out")]}) == "high"
+    assert tasks.priority(record | {"images": [seen("1", "street")]}) == "medium"
+    assert tasks.priority(street(against=22, share=0.26, images=[seen("1", "street")])) == "low"
 
 
 def test_each_campaign_has_its_own_hashtag():
