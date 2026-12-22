@@ -44,6 +44,21 @@ def test_the_task_shows_the_osm_way_and_not_the_ride(street):
     assert geometry["coordinates"] == [pytest.approx(degrees(*p), abs=2e-7) for p in ((480, 0), (500, 6), (520, 0))]
 
 
+def test_a_cycle_route_is_named(street):
+    way = street.way([(480, 0), (520, 0)], highway="track", vehicle="agricultural")
+    street.route([way], type="route", route="bicycle", name="Salier-Radweg")
+    street.route([way], type="route", route="bicycle", ref="D8")
+    street.route([way], type="route", route="hiking", name="Wanderweg")
+    assert the_one(street)["routes"] == ["Salier-Radweg", "D8"]
+
+
+def test_a_cycle_route_through_a_barrier_is_named(street):
+    way = street.way([(480, 0), (500, 0), (520, 0)], highway="residential")
+    street.node(500, 0, barrier="jersey_barrier")
+    street.route([way], type="route", route="bicycle", name="Rheinradweg")
+    assert the_one(street)["routes"] == ["Rheinradweg"]
+
+
 def test_explicit_no_is_respected(street):
     street.way([(480, 0), (520, 0)], highway="footway", bicycle="no")
     assert find(street) == ([], {"mapped that way on purpose": 1})

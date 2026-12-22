@@ -46,6 +46,13 @@ def test_a_sign_on_the_way_that_contradicts_the_tags_is_named():
     assert "laut `traffic_sign` für Räder frei" in instructions.text(gap(kinds=["access"], elements=[e]))
 
 
+def test_a_cycle_route_is_the_best_clue():
+    record = gap(rides=60, blocked_m=250, pushing=600, routes=["Salier-Radweg", "D8"])
+    assert "Hier verläuft die Radroute „Salier-Radweg“ und „D8“.** Das spricht dafür" in instructions.text(record)
+    assert tasks.priority(record) == "high"
+    assert tasks.feature(record)["properties"]["cycle_route"] == "Salier-Radweg; D8"
+
+
 def test_no_route_at_all():
     assert "**keine Route**" in instructions.text(gap(route=gap()["route"] | {"now": None}))
 

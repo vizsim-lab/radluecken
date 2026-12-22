@@ -76,6 +76,7 @@ class Network:
     node_tags: dict = field(default_factory=dict)  # node index -> tags of barriers
     blocked: np.ndarray = None  # node index -> stops a bicycle
     as_of: str = ""
+    routes: dict = field(default_factory=dict)  # way index -> names of the cycle routes along it
 
     @cached_property
     def _way_offs(self):
@@ -169,6 +170,16 @@ def read_pbf(path: str | Path, ids: str | Path | None = None) -> Network:
         node_tags[p] = nodes[k]
         blocked[p] = rules.barrier_blocks(nodes[k])
 
+    index_of, routes = {w: i for i, w in enumerate(way_ids)}, {}
+    for o in osmium.FileProcessor(path, osmium.osm.RELATION).with_filter(osmium.filter.KeyFilter("route")):
+        name = o.tags.get("name") or o.tags.get("ref")
+        if o.tags.get("route") == "bicycle" and name:
+            for m in o.members:
+                if m.type == "w" and m.ref in index_of:
+                    names = routes.setdefault(index_of[m.ref], [])
+                    if name not in names:
+                        names.append(name)
+
     way_id = np.array(way_ids, np.int64)
     if ids is not None:
         way_id = np.memmap(Path(ids) / "way.idx", np.int64, "r")[way_id - 1]
@@ -190,6 +201,7 @@ def read_pbf(path: str | Path, ids: str | Path | None = None) -> Network:
         node_tags=node_tags,
         blocked=blocked,
         as_of=as_of,
+        routes=routes,
     )
 
 

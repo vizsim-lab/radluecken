@@ -25,6 +25,8 @@ def priority(record) -> str:
     if record["campaign"] == "oneways":
         many, clear = record["against"] >= 40, record["share"] >= 0.35
         return "high" if many and clear else "medium" if many or clear else "low"
+    if record.get("routes"):
+        return "high"  # a signed cycle route that a router cannot follow
     lead = record["kinds"][0]
     points = (record["rides"] >= 100) + (record["rides"] >= 200)
     # Not even pushing the bicycle helps.
@@ -55,6 +57,8 @@ def feature(record) -> dict:
         properties["place"] = record["place"]
     if record["campaign"] == "oneways":
         properties |= {"rides_against": record["against"], "share_against": record["share"]}
+    if record.get("routes"):
+        properties["cycle_route"] = "; ".join(record["routes"])
     if record.get("signs"):
         properties["signs"] = ",".join(s["number"] for s in record["signs"])
     if record.get("image"):

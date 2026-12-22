@@ -28,7 +28,7 @@ def degrees(x, y):
 class World:
     def __init__(self, folder):
         self.folder = folder
-        self.nodes, self.ways, self.lines = {}, [], []
+        self.nodes, self.ways, self.lines, self.routes = {}, [], [], []
 
     def node(self, x, y, **tags):
         """The node at this place, made when there is none; ways that name the place share it."""
@@ -42,6 +42,10 @@ class World:
             (number, [self.node(*p) for p in points], edited, {k.replace("__", ":"): v for k, v in tags.items()})
         )
         return number
+
+    def route(self, ways, **tags):
+        """A relation along these ways."""
+        self.routes.append((700_000_000 + len(self.routes), ways, tags))
 
     def ride(self, points, there, back=0, step=25.0):
         """People riding along `points`, as segments of about 25 m like in MOVEBIS."""
@@ -72,6 +76,11 @@ class World:
                 )
             for number, nodes, edited, tags in self.ways:
                 out.add_way(mutable.Way(id=number, version=2, visible=True, timestamp=edited, nodes=nodes, tags=tags))
+            for number, ways, tags in self.routes:
+                members = [("w", way, "") for way in ways]
+                out.add_relation(
+                    mutable.Relation(id=number, version=1, visible=True, timestamp=LONG_AGO, members=members, tags=tags)
+                )
         return path
 
     def rides_file(self, name="rides.parquet"):

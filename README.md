@@ -28,6 +28,8 @@ Matching ways one to one does not work: the rides were snapped to the OSM networ
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work) and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
 
+High priority goes to spots with a clue that bicycles may pass: a signed cycle route (`route=bicycle`) runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33.
+
 Optional secret `MAPILLARY_ACCESS_TOKEN`: every task then links to the newest image that shows the spot, instead of the Mapillary map.
 
 ## Run it locally

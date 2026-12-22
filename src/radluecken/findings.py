@@ -105,6 +105,15 @@ def _way_element(net: Network, way: int, kind: str, metres: float):
     }
 
 
+def _routes(net: Network, ways, nodes=()) -> list[str]:
+    """The cycle routes along these ways and through these nodes: the best sign that bicycles may pass."""
+    ways = list(ways)
+    for k in nodes:
+        at = net.tree.query(shapely.points(net.x[k], net.y[k]), predicate="dwithin", distance=0.1)
+        ways += np.unique(net.sw[at]).tolist()
+    return list(dict.fromkeys(name for w in ways for name in net.routes.get(w, ())))[:3]
+
+
 def _element(cause, net: Network, kind: str):
     """A cause as a mapper sees it: the OSM element, its tags, how much of it is in the way."""
     if cause.reason == MISSING_WAY:
@@ -217,6 +226,11 @@ def _record(remaining, net, as_of):
         "blocked_m": round(sum(u.metres for u, _ in causes if u.reason not in (CONNECTION, MISSING_WAY)), 1),
         "route": {"start": _degrees(x0, y0), "end": _degrees(x1, y1), "ridden": round(ridden), "now": None},
         "elements": [e for e in (_element(u, net, k) for u, k in causes) if e],
+        "routes": _routes(
+            net,
+            [u.way for u, _ in causes if u.way >= 0 and u.reason != CONNECTION],
+            [u.node for u, _ in causes if u.reason == BARRIER],
+        ),
         # What the map does have where a way is missing, to start from.
         "beside": [_way_element(net, w, "beside", m) for w, m in sorted(main.beside.items(), key=lambda p: -p[1])[:3]]
         if lead.reason == MISSING_WAY
@@ -262,6 +276,7 @@ def from_oneways(table, net: Network, as_of: date):
                     _way_element(net, w, classify.DIRECTION, float(net.sl[net.segments(w)].sum()))
                     for w in [z.way, *(w for w in z.ways if w != z.way)]
                 ],
+                "routes": _routes(net, z.ways),
                 "reasons": ["oneway"],
                 "as_of": as_of.isoformat(),
             }

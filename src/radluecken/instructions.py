@@ -150,6 +150,10 @@ def text(record) -> str:
         parts.append(f"**So steht es in OSM:**\n\n{elements}")
     elif record.get("beside"):
         parts.append(f"**In OSM liegt dort nur:**\n\n{_elements(record['beside'])}")
+    if record.get("routes"):
+        names = " und ".join(f"„{name}“" for name in record["routes"])
+        clue = " Das spricht dafür, dass Radfahren hier erlaubt ist." if record["campaign"] == "gaps" else ""
+        parts.append(f"🚲 **Hier verläuft die Radroute {names}.**{clue}")
     parts.append(f"---\n\n### 🔍 Bitte prüfen\n\n{_check(record)}")
     parts.append(f"---\n\n### 🖼️ Bild & Karte\n\n{_image_line(record)}\n\n{_map_lines(record)}")
     parts.append(f"---\n\n### 📚 Nützliche Links\n\n{_links(kind)}")
