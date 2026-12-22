@@ -4,11 +4,12 @@
 # ///
 """Some of the images the tasks link to on two sheets, to judge by eye.
 
-    uv run --script scripts/contact_sheet.py data/out/findings.json data/out
+    uv run --script scripts/contact_sheet.py data/out/findings.json data/out [16]
 
-samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
-signs.jpg shows the signs at the ends of the oneway streets close up, first those with a plate below, then
-those without: there no plate for bicycles should be seen, because "no entry" without one means no task.
+samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap. The
+number says how many of a sort without a sign. signs.jpg shows signs close up: at the ends of the oneway
+streets, first those with a plate below, then those without. There no plate for bicycles should be seen,
+because "no entry" without one means no task. Or at the entrances of farm tracks, by number.
 Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
 says.
 """
@@ -33,12 +34,21 @@ CLASS = {
     "267": "regulatory--no-entry--",
     "220-10": "regulatory--one-way-left--",
     "220-20": "regulatory--one-way-right--",
+    "237": "regulatory--bicycles-only--",
+    "239": "regulatory--pedestrians-only--",
+    "240": "regulatory--shared-path-pedestrians-and-bicycles--",
+    "241": "regulatory--dual-path-",
+    "250": "regulatory--road-closed-to-vehicles--",
+    "251": "regulatory--no-motor-vehicles-except-motorcycles--",
+    "254": "regulatory--no-bicycles--",
+    "260": "regulatory--no-motor-vehicles--",
+    "1022-10": "complementary--except-bicycles--",
 }
 PLATE = {True: "+plate ", False: "alone ", None: ""}
 PLAIN = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})  # not in the font
 
 
-def main(findings, folder):
+def main(findings, folder, without_sign=WITHOUT_SIGN):
     records = json.loads(Path(findings).read_text(encoding="utf-8"))["records"]
     found = [(record, image) for record in records for image in record.get("images") or []]
     random.seed(1)
@@ -51,7 +61,7 @@ def main(findings, folder):
     chosen = []
     for sort, some in sorted(sorts.items()):
         print(*sort, len(some))
-        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else WITHOUT_SIGN))
+        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else int(without_sign)))
     _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
 
     chosen = []
@@ -59,6 +69,7 @@ def main(findings, folder):
         some = [(r, i) for r, i in found if (i["sign"] or "").startswith(number) and i.get("below") is plate]
         print("plate below" if plate else "nothing below", number, len(some))
         chosen += some
+    chosen += sorted(((r, i) for r, i in found if i["sign"] and i["where"] == "entrance"), key=lambda f: f[1]["sign"])
     _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=80)
 
 
@@ -84,6 +95,7 @@ def _close_up(session, image):
     picture = _picture(answer["thumb_original_url"])
     wide = max((right - left) * picture.width, (bottom - top) * picture.height)
     middle, top = (left + right) / 2 * picture.width, top * picture.height
+    top -= 1.2 * wide if image["sign"].startswith("1") else 0  # a plate hangs below its sign
     cut = (middle - 1.1 * wide, top - 0.4 * wide, middle + 1.1 * wide, top + 2.9 * wide)
     return picture.crop([round(v) for v in cut]), answer
 

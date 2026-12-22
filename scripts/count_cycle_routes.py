@@ -18,20 +18,16 @@ import gzip
 import json
 import random
 import re
-import subprocess
-from array import array
 from collections import Counter, defaultdict
-from dataclasses import dataclass
-from functools import cached_property
 from pathlib import Path
 
 import numpy as np
-import osmium
-import pyproj
 import shapely
 
 from radluecken import classify, evidence, findings, paths, regions, rules
-from radluecken.network import METRIC_CRS
+from radluecken.cycle_routes import KEEP, Routes, Ways, cells_around, closed_kind, group, read_ways, why_closed
+from radluecken.findings import TO_DEGREES, TO_METRES
+from radluecken.regions import _osmium
 
 ROADS = frozenset(
     "primary primary_link secondary secondary_link tertiary tertiary_link unclassified residential living_street "
@@ -47,100 +43,7 @@ MIN_MISSING_M = 50.0  # shorter ones are mostly junctions
 SIGN_REACH_M = 25.0
 ALLOW = {"237", "240", "241", "1022-10", "251", "260"}  # 251 and 260 are for motor vehicles only
 
-KEEP = frozenset(k for k in rules.KEYS if not k.startswith("_")) | frozenset(
-    "name ref footway crossing service construction foot motor_vehicle traffic_sign note fixme description "
-    "opening_date check_date check_date:construction end_date bicycle:conditional access:conditional "
-    "vehicle:conditional is_sidepath tracktype surface bridge tunnel area route building amenity".split()
-)
-
-TO_METRES = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True)
-TO_DEGREES = pyproj.Transformer.from_crs(METRIC_CRS, 4326, always_xy=True)
-
-
 # --- Reading ----------------------------------------------------------------
-
-
-@dataclass
-class Ways:
-    """Ways as flat arrays: the points of way i are offs[i]:offs[i + 1], in metres."""
-
-    ref: np.ndarray
-    tags: list
-    edited: np.ndarray
-    first: np.ndarray  # end nodes
-    last: np.ndarray
-    offs: np.ndarray
-    x: np.ndarray
-    y: np.ndarray
-
-    @cached_property
-    def lines(self) -> np.ndarray:
-        n = np.diff(self.offs)
-        return shapely.linestrings(np.stack([self.x, self.y], 1), indices=np.repeat(np.arange(len(n)), n))
-
-    @cached_property
-    def length(self) -> np.ndarray:
-        return shapely.length(self.lines)
-
-    def segments(self):
-        """(from, to, way) of every piece between two points."""
-        way = np.repeat(np.arange(len(self.ref)), np.diff(self.offs))
-        s = np.flatnonzero(way[:-1] == way[1:])
-        p = np.stack([self.x, self.y], 1)
-        return p[s], p[s + 1], way[s]
-
-
-CELL = 200  # cells per degree, about 350 by 550 m
-
-
-def cells_around(lines) -> set:
-    """The cells these metric lines lie in, and their neighbours."""
-    lon, lat = TO_DEGREES.transform(*shapely.get_coordinates(shapely.segmentize(lines, 200)).T)
-    at = set(zip((lon * CELL).astype(int).tolist(), (lat * CELL).astype(int).tolist()))
-    return {(x + dx, y + dy) for x, y in at for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-
-
-def read_ways(path: Path, wanted, cells: set | None = None) -> Ways:
-    """The ways of a file with coordinates for which wanted(tags, ref) holds, only those in `cells`."""
-    refs, edited, first, last, offs = array("q"), array("q"), array("q"), array("q"), array("q", [0])
-    lon, lat, tags = array("d"), array("d"), []
-    once = {}.setdefault
-    for o in osmium.FileProcessor(str(path), osmium.osm.WAY):
-        t = {once(k.k, k.k): once(k.v, k.v) for k in o.tags if k.k in KEEP or k.k in ("man_made", "railway")}
-        if not wanted(t, o.id):
-            continue
-        points = [(n.ref, n.lon, n.lat) for n in o.nodes if n.location.valid()]
-        if len(points) < 2:
-            continue
-        if cells is not None and not any((int(x * CELL), int(y * CELL)) in cells for _, x, y in points):
-            continue
-        refs.append(o.id)
-        edited.append(int(o.timestamp.timestamp()))
-        first.append(points[0][0])
-        last.append(points[-1][0])
-        lon.extend(p[1] for p in points)
-        lat.extend(p[2] for p in points)
-        offs.append(len(lon))
-        tags.append(t)
-    x, y = TO_METRES.transform(np.array(lon), np.array(lat)) if len(lon) else (np.empty(0), np.empty(0))
-    refs, edited, first, last, offs = (np.array(a, np.int64) for a in (refs, edited, first, last, offs))
-    return Ways(refs, tags, edited, first, last, offs, x, y)
-
-
-def read_routes(path: Path):
-    """(relations as (ref, tags), way -> [(relation index, role)]) of all signed cycle routes."""
-    relations, on = [], defaultdict(list)
-    for o in osmium.FileProcessor(str(path), osmium.osm.RELATION):
-        t = {k.k: k.v for k in o.tags}
-        if t.get("type") != "route" or t.get("route") != "bicycle":
-            continue
-        if t.get("state") == "proposed" or t.get("proposed") == "yes":
-            continue
-        for m in o.members:
-            if m.type == "w":
-                on[m.ref].append((len(relations), m.role))
-        relations.append((o.id, t))
-    return relations, on
 
 
 def cut(osm: regions.Osm, work: Path) -> dict[str, Path]:
@@ -161,23 +64,7 @@ def cut(osm: regions.Osm, work: Path) -> dict[str, Path]:
     return files
 
 
-def _osmium(*args) -> None:
-    result = subprocess.run(["osmium", *map(str, args)], capture_output=True, text=True)
-    if result.returncode:
-        raise RuntimeError(f"osmium {args[0]} failed: {result.stderr.strip()[-1500:]}")
-
-
 # --- What the tags say ------------------------------------------------------
-
-
-def verdict(tags) -> tuple[int, int]:
-    """rules.verdict, also for members without highway=* (as network.read_pbf does it)."""
-    if "highway" not in tags:
-        other = "ferry" if tags.get("route") == "ferry" else "pier" if tags.get("man_made") == "pier" else None
-        if other is None and tags.get("railway") == "platform":
-            other = "platform"
-        tags = tags | {"_other": other}
-    return rules.verdict(tags)
 
 
 def is_cycleway(tags, _=None) -> bool:
@@ -284,73 +171,6 @@ def missing_share(sides: str, left, right, either) -> float:
 # --- Spots ------------------------------------------------------------------
 
 
-def group(ways: Ways, index, key) -> list[list[int]]:
-    """Ways that share an end and the value of `key` belong to one spot."""
-    parent, at = {i: i for i in index}, defaultdict(list)
-
-    def root(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for i in index:
-        for node in (int(ways.first[i]), int(ways.last[i])):
-            at[(node, key(i))].append(i)
-    for same in at.values():
-        for i in same[1:]:
-            parent[root(i)] = root(same[0])
-    out = defaultdict(list)
-    for i in index:
-        out[root(i)].append(i)
-    return list(out.values())
-
-
-class Routes:
-    def __init__(self, relations, on):
-        self.relations, self.on = relations, on
-
-    def names(self, refs) -> list[str]:
-        seen = {r for ref in refs for r, _ in self.on.get(ref, ())}
-        return sorted({self.relations[r][1].get("name") or self.relations[r][1].get("ref") or "?" for r in seen})
-
-    def networks(self, refs) -> list[str]:
-        return sorted({self.relations[r][1].get("network", "?") for ref in refs for r, _ in self.on.get(ref, ())})
-
-
-def why_closed(ways: Ways, i: int, routes: Routes):
-    """(reason, closed in every direction the route takes), None when it is open."""
-    roles = {role for _, role in routes.on[int(ways.ref[i])]}
-    fwd, bwd = verdict(ways.tags[i])
-    used = [fwd] if roles == {"forward"} else [bwd] if roles == {"backward"} else [fwd, bwd]
-    closed = [r for r in used if r != rules.OPEN]
-    return (closed[0], len(closed) == len(used)) if closed else None
-
-
-def closed_kind(ways: Ways, spot, reason: int, as_of) -> tuple[str, bool]:
-    """(kind, worth a task) of a spot on which the route is closed."""
-    longest = max(spot, key=lambda i: ways.length[i])
-    t, edited = ways.tags[longest], int(ways.edited[longest])
-    name = rules.REASON[reason]
-    if reason in (rules.DISMOUNT, rules.STEPS):
-        return name, False
-    if reason == rules.USE_SIDEPATH:
-        return name, False  # that is the question of on_road
-    shut = reason == rules.CONSTRUCTION or any(ways.tags[i].get("access") == "no" for i in spot)
-    if shut and reason in (rules.CONSTRUCTION, rules.ACCESS, rules.FORBIDDEN):
-        if classify.maintained(t, edited, as_of) or classify.explained(t):
-            return "works", False
-        return "old closure", True
-    if t.get("bicycle:conditional"):
-        return "hours", False
-    if reason == rules.ACCESS:
-        value = t.get("vehicle") or t.get("access") or ""
-        return ("farm track" if "agricultural" in value or "forestry" in value else "access"), True
-    if reason == rules.FOOTWAY:
-        return ("crossing" if t.get("footway") == "crossing" else "footway"), True
-    return name, True
-
-
 def path_kind(sides: str, oneway: bool, l30, r30, l60, r60, lx, rx, ll, rl) -> str:
     """What is wrong where a cycleway is missing beside a road: from the shares of the road with a
     cycleway within 30 m and 60 m, a path without bicycle=* and a lane, each on the left and right."""
@@ -393,8 +213,8 @@ def main(argv=None) -> None:
     germany = regions.boundary(paths.BOUNDARY, inside_m=0)
     shapely.prepare(germany)
 
-    relations, on = read_routes(files["routes"])
-    routes = Routes(relations, on)
+    routes = Routes(files["routes"])
+    relations, on = routes.relations, routes.on
     members = read_ways(files["routes"], lambda t, ref: ref in on)
     print(f"{len(relations)} cycle routes, {len(members.ref)} ways", flush=True)
     summary |= {
@@ -594,9 +414,8 @@ def pick(ways: Ways, rows) -> Ways:
         ways.ref[rows],
         [ways.tags[i] for i in rows.tolist()],
         ways.edited[rows],
-        ways.first[rows],
-        ways.last[rows],
         np.concatenate([[0], np.cumsum(n)]).astype(np.int64),
+        ways.node[points],
         ways.x[points],
         ways.y[points],
     )

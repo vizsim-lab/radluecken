@@ -21,6 +21,8 @@ ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
 
 def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
+    if record["campaign"] == "farm_tracks":
+        return _of_farm_track(record)
     if record.get("images") == []:
         return "low"  # only for people who know the place
     if record["campaign"] == "oneways":
@@ -60,6 +62,28 @@ def _of_oneway(record) -> str:
     return "medium" if an_end else "low"  # nothing to decide it by yet, the signs hang at the ends
 
 
+def _of_farm_track(record) -> str:
+    """By the sign at the entrance. Where Mapillary has read one, it lets bicycles in at two out of three
+    farm tracks with access=*, but only at one out of three with vehicle=*."""
+    if record.get("signs") or any(classify.sign_says(e["tags"]) for e in record["elements"]):
+        return "high"  # it lets bicycles in, so the tags are wrong
+    if record.get("look_at"):
+        return "medium"  # "no vehicles", but a plate for bicycles may hang below it
+    if not record.get("images"):
+        return "low"  # somewhere along the way there are images, just not of an entrance
+    return "low" if "vehicle" in record["elements"][0]["tags"] else "medium"
+
+
+def unseen(record) -> bool:
+    """Whether nobody can answer the question of a farm track from home: there is neither an image of an
+    entrance nor one of the way itself. That is most of them, and no task then."""
+    if record["campaign"] != "farm_tracks" or record.get("images") or record.get("covered"):
+        return False
+    if "images" in record:
+        return True
+    return not (record.get("signs") or record.get("look_at") or any(d.get("covered") for d in record["entrances"]))
+
+
 def _no_entry_for_all(image) -> bool:
     return image["sign"] == "267" and image.get("below") is False
 
@@ -85,11 +109,16 @@ def feature(record) -> dict:
         "instruction": instructions.text(record),
         "mr:priority": priority(record),
         "kind": record["kinds"][0],
-        "rides": record["rides"],
-        "ridden_m": record["route"]["ridden"],
-        "routed_m": record["route"]["now"],
         "osm_date": record["as_of"],
     }
+    if "rides" in record:
+        properties |= {
+            "rides": record["rides"],
+            "ridden_m": record["route"]["ridden"],
+            "routed_m": record["route"]["now"],
+        }
+    else:
+        properties["length_m"] = record["length"]
     if record.get("place"):
         properties["place"] = record["place"]
     if record["campaign"] == "oneways":
@@ -98,6 +127,10 @@ def feature(record) -> dict:
         properties["cycle_route"] = "; ".join(record["routes"])
     if record.get("signs"):
         properties["signs"] = ",".join(s["number"] for s in record["signs"])
+    if record["campaign"] == "farm_tracks":
+        seen = dict.fromkeys(s["number"] for s in record.get("signs", []) + record.get("look_at", []))
+        properties |= {"signs": ",".join(seen)} if seen else {}
+        properties["covered"] = "pano" if record.get("pano") else "regular" if record.get("covered") else "no"
     if record.get("images"):
         properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}

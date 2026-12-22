@@ -160,7 +160,7 @@ def test_the_text_says_whether_a_plate_was_seen():
 def test_each_campaign_has_its_own_hashtag():
     comments = [c.changeset_comment for c in CAMPAIGNS.values()]
     assert all(c.hashtag in c.changeset_comment and "#maproulette" in c.changeset_comment for c in CAMPAIGNS.values())
-    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 2
+    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 3
 
 
 @pytest.mark.parametrize(

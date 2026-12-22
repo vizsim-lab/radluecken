@@ -220,6 +220,6 @@ def cut(osm: Osm, wanted: list[Box], folder: Path) -> list[Path]:
 
 
 def _osmium(*args) -> None:
-    result = subprocess.run(["osmium", *args], capture_output=True, text=True)
+    result = subprocess.run(["osmium", *map(str, args)], capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"osmium {args[0]} failed: {result.stderr.strip()[-1500:]}")

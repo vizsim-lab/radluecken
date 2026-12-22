@@ -1,4 +1,4 @@
-"""The two campaigns: what their MapRoulette challenges are called and say. Edit freely -
+"""The campaigns: what their MapRoulette challenges are called and say. Edit freely -
 `radluecken upload` brings changes here to the challenge, too."""
 
 from __future__ import annotations
@@ -81,5 +81,27 @@ Nicht jede ist freigegeben: Auch „Kein Fehler“ ist ein gutes Ergebnis.
         comment="Einbahnstraße: Radverkehr in Gegenrichtung geprüft",
         hashtag="#missing-oneway-bicycle_ridden-routes",
         challenge=57656,
+    ),
+    "farm_tracks": Campaign(  # without rides: only OSM and Mapillary
+        name="Radrouten in Deutschland: Sperrt das Schild am Feldweg auch Fahrräder?",
+        description="""\
+Hier führen Radrouten über Feld- und Waldwege, die in OSM für alle Fahrzeuge gesperrt sind (zum Beispiel \
+`vehicle=agricultural`), also auch für Fahrräder. Oft hängt an der Einfahrt aber nur „Verbot für Kraftfahrzeuge“ \
+(260), oder „Radverkehr frei“ steht darunter. Meist genügt ein Blick auf das Schild. Nicht jeder Weg ist frei: Auch \
+„Kein Fehler“ ist ein gutes Ergebnis.
+
+**So entstehen die Aufgaben:** Ein Skript vergleicht die Radrouten in OSM mit den Tags der Wege. Aufgaben gibt es nur, \
+wo Mapillary Bilder von einer Einfahrt oder vom Weg selbst hat. Zuerst kommen die Stellen, an denen Mapillary ein \
+passendes Schild erkannt hat.
+
+**Wichtig:** Dass eine Radroute über einen Weg führt, ist nur ein Hinweis, kein Beleg. Bitte trage nur ein, was auf \
+Bildern zu sehen oder dir vor Ort bekannt ist. Lässt es sich nicht erkennen, überspringe die Aufgabe, statt zu raten.
+
+Schilder und Bildabdeckung: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](https://data.vizsim.de/).
+""",
+        difficulty="easy",
+        comment="Feldweg an Radroute: Sperre für Fahrräder geprüft",
+        hashtag="#closed-farm-track_cycle-routes",
+        info_url="https://github.com/vizsim-lab/radluecken",
     ),
 }

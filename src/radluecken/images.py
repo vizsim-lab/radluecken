@@ -32,6 +32,7 @@ WORTH_DAYS = 730  # a good distance makes up for this much age
 SIGN_AT_GATE_M = 25.0
 VOTES = 3  # images of a sign that are asked whether a plate hangs below it
 MOTORWAY_M = 15.0  # from the middle of a carriageway, with some metres the position is off
+ENTRANCES, SHOWN = 6, 3  # so many entrances of a farm track are looked at, so many images shown
 
 DAY = 86_400_000  # captured_at is in milliseconds
 
@@ -55,6 +56,8 @@ def add_images(records, token: str, workers: int = 8) -> int:
 
         if record.get("gates"):
             return _of_oneway(record, of_one, around, mapillary.plate_below)
+        if record.get("entrances"):
+            return _of_entrances(record, of_one, around)
         return _of_gap(record, of_one, around)
 
     with ThreadPoolExecutor(workers) as pool:
@@ -94,6 +97,26 @@ def _of_oneway(record, of_sign, around, plate_below) -> list:
         return [_entry(image, "street")] if image else []
     # A plate for bicycles says it all, a sign with some plate comes next.
     return sorted(out, key=lambda i: (i["sign"] not in PLATES, not i.get("below"), i["sign"] is None))
+
+
+def _of_entrances(record, of_sign, around) -> list:
+    """Of every entrance one image: of a sign that was detected there, else one that looks in."""
+    out = []
+    for k, door in enumerate(record["entrances"][:ENTRANCES]):
+        for sign in _signs(record):
+            images = of_sign.get(sign["id"]) or [] if sign["entrance"] == k else []
+            image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
+            if image:
+                out.append(_entry(image, "entrance", sign["number"]) | {"entrance": k})
+                break
+        else:
+            lon, lat = door["lon"], door["lat"]
+            image = best(around(lon, lat), lon, lat, [door["into"]], within=40, detected=False)
+            if image:
+                out.append(_entry(image, "entrance") | {"entrance": k})
+    # The newest first, and before those the ones with a sign.
+    out.sort(key=lambda i: i["date"], reverse=True)
+    return sorted(out, key=lambda i: i["sign"] is None)[:SHOWN]
 
 
 # Below "no entry" and the oneway sign: open to bicycles.

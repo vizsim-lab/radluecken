@@ -16,6 +16,7 @@ MOVEBIS = DATA / "movebis.parquet"  # scripts/convert_movebis.py
 OSM_RAW = RAW / "germany-latest.osm.pbf"
 OSM = DATA / "osm"  # the same, prepared for the search (regions.prepare)
 SIGNS = DATA / "mapillary_trafficsigns"  # as on data.vizsim.de
+COVERAGE = DATA / "mapillary_coverage.csv"  # from there, too
 WORK = DATA / "work"  # extracts and Valhalla tiles while a run lasts
 OUT = DATA / "out"  # findings.json and tasks_<campaign>.ndjson
 

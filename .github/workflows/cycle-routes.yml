@@ -1,13 +1,18 @@
-# Count where signed cycle routes and the tags of their ways do not fit, for all of Germany.
+# Farm tracks on signed cycle routes that OSM closes to bicycles: search, evidence, task texts.
 #
-# Only on the branch "cycle-routes", started by a push to it. It uses the OSM data and traffic signs
-# that an earlier run of "Search Germany" prepared, writes the numbers to the folder cycle_routes/ of
-# this branch and touches neither main nor MapRoulette.
-name: Count cycle routes
+# Only on the branch "cycle-routes", started by a push to it. It uses the OSM data that an earlier run of
+# "Search Germany" prepared and the newest files of data.vizsim.de: which ways Mapillary covers and which
+# traffic signs it has detected. The result goes to the folder cycle_routes/farm_tracks/ of this branch.
+# Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette", run on this branch.
+name: Farm tracks on cycle routes
 
 on:
   push:
     branches: [cycle-routes]
+    paths:
+      - src/**
+      - scripts/contact_sheet.py
+      - .github/workflows/cycle-routes.yml
 
 permissions:
   contents: write # only this branch
@@ -24,9 +29,9 @@ env:
   OSM_RUN: "51059932384" # OSM of 21 December 2026
 
 jobs:
-  count:
+  farm-tracks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -45,16 +50,34 @@ jobs:
         with:
           path: data/mapillary_trafficsigns
           key: signs-${{ env.OSM_RUN }}
-      - name: Look at the data behind the farm tracks
+      - name: Newest signs and coverage
+        run: >
+          uv run --locked python -c "from radluecken import evidence, paths;
+          evidence.fetch_signs(paths.SIGNS); evidence.fetch_coverage(paths.COVERAGE)"
+      - name: Search and write the tasks
         run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/coverage.csv" https://data.vizsim.de/mapillary_coverage/germany_osm-highways_mp-coverage_latest.csv
-          uv run --locked python scripts/probe_farm_tracks.py data/osm cycle_routes/spots.ndjson.gz "$RUNNER_TEMP/coverage.csv" data/mapillary_trafficsigns cycle_routes/probe | tee "$RUNNER_TEMP/count.txt"
-          { echo '```'; cat "$RUNNER_TEMP/count.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "$RUNNER_TEMP/count.txt" cycle_routes/probe/log.txt
-      - name: Keep the numbers on this branch
+          mkdir -p cycle_routes/farm_tracks
+          {
+            echo '```'
+            uv run --locked radluecken farm-tracks --known data/last/findings.json
+            uv run --locked radluecken tasks --findings data/out/farm_tracks.json --out cycle_routes/farm_tracks
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" cycle_routes/farm_tracks/log.txt
+        env:
+          # Optional: with it every task links to the newest images instead of the Mapillary map.
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - name: Two sheets of sample images
+        # Only to judge the choice by eye, so it may fail.
+        continue-on-error: true
+        run: |
+          uv run --script scripts/contact_sheet.py cycle_routes/farm_tracks/findings.json cycle_routes/farm_tracks 48 \
+            | tee -a cycle_routes/farm_tracks/log.txt
+        env:
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - name: Keep the result on this branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add cycle_routes
-          git commit -q -m "Farm tracks looked at, run $GITHUB_RUN_ID"
+          git commit -q -m "Farm tracks of $(date +%F), run $GITHUB_RUN_ID"
           git push origin HEAD:cycle-routes

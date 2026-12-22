@@ -21,6 +21,7 @@ from urllib3.util import Retry
 from radluecken import instructions, paths, tasks
 from radluecken.campaigns import CAMPAIGNS
 
+SHOWN = ("gaps", "oneways")  # the campaigns that the page knows
 API = "https://maproulette.org/api/v2"  # v3 does not list the tasks of a challenge yet
 # The states of API v2 that settle a task. The others (created, skipped) leave it open.
 SETTLED = {1: "fixed", 2: "not_an_issue", 5: "already_fixed", 6: "cant_complete"}
@@ -55,13 +56,12 @@ def build(records, out: Path, states: dict[str, dict] | None = None, asked: date
         raise ValueError("no spots to show")
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(paths.WEBSITE, out)
-    campaigns = list(CAMPAIGNS)
     spots, details = [], {}
     for r in records:
         spots.append(
             {
                 "id": r["id"],
-                "campaign": campaigns.index(r["campaign"]),
+                "campaign": SHOWN.index(r["campaign"]),
                 "kind": r["kinds"][0],
                 "priority": tasks.PRIORITIES.index(tasks.priority(r)),
                 "lon": r["lon"],
@@ -84,7 +84,7 @@ def build(records, out: Path, states: dict[str, dict] | None = None, asked: date
         {
             "osm": records[0]["as_of"],
             "asked": asked.isoformat() if asked else None,
-            "challenges": [CAMPAIGNS[c].challenge for c in campaigns],
+            "challenges": [CAMPAIGNS[c].challenge for c in SHOWN],
             "spots": spots,
         },
     )

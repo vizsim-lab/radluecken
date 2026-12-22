@@ -5,6 +5,7 @@ Layout and links follow the campaigns of vizsim/mapillary_trafficsigns.
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from urllib.parse import quote
 
@@ -150,6 +151,8 @@ LINKS = {  # kind -> signs for the tool, wiki pages
 
 def text(record) -> str:
     """The task text of one finding, in Markdown."""
+    if record["campaign"] == "farm_tracks":
+        return _of_farm_track(record)
     kind = record["kinds"][0]
     parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
     elements = _elements(record["elements"])
@@ -171,6 +174,139 @@ def text(record) -> str:
         "aufgezeichnet bis 2020.*"
     )
     return "\n\n".join(parts) + "\n"
+
+
+# The plate below the sign, by the value of the tag that closes the way.
+PLATE = {
+    "agricultural": "1026-36",
+    "forestry": "1026-37",
+    "agricultural;forestry": "1026-38",
+    "forestry;agricultural": "1026-38",
+}
+# What was detected at the entrance of a farm track, and what follows from it.
+AT_ENTRANCE = {
+    "250": "Hier wurde „Verbot für Fahrzeuge aller Art“ (250) erkannt. Hängt „Radverkehr frei“ darunter?",
+    "254": "Hier wurde „Verbot für den Radverkehr“ (254) erkannt. Gehört es zu diesem Weg?",
+    "239": "Hier wurde ein Gehweg-Schild (239) erkannt. Hängt „Radverkehr frei“ darunter?",
+    "260": "Hier wurde „Verbot für Kraftfahrzeuge“ (260) erkannt. Stimmt das, dürfen Räder durch.",
+    "251": "Hier wurde „Verbot für Kraftwagen“ (251) erkannt. Stimmt das, dürfen Räder durch.",
+    "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt.",
+}
+CYCLEWAY_AT_ENTRANCE = "Hier wurde ein Radweg-Schild ({sign}) erkannt. Gehört es zu diesem Weg?"
+VIEW_IN = "Blick in den Weg hinein. Steht dort ein Schild?"
+SIDE = ("Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten")
+
+
+def _of_farm_track(record) -> str:
+    """The same for a cycle route on a farm track that is closed to bicycles."""
+    tags = record["elements"][0]["tags"]
+    key = "vehicle" if "vehicle" in tags else "access"
+    value = tags[key]
+    plate = f",{PLATE[value]}" if value in PLATE else ""
+    on_foot = f" und `{key}={value}` durch `vehicle={value}` ersetzen, denn zu Fuß darf man durch"
+    more = "" if key == "vehicle" else on_foot
+    return f"""\
+### 🚧 Aufgabe: {TITLE[classify.ACCESS]}
+
+{_route_names(record)} hier **{metres(record["length"])}** über einen Weg, der in OSM für alle Fahrzeuge gesperrt \
+ist, also auch für Fahrräder. Beides passt nicht zusammen. Meist klärt es ein Blick auf das Schild an der Einfahrt.
+
+**So steht es in OSM:**
+
+{_elements(record["elements"])}
+
+---
+
+### 🔍 Bitte prüfen
+
+`{key}={value}` sperrt auch für Fahrräder, solange `bicycle=*` fehlt. Es kommt auf das Schild an:
+
+- „Verbot für Kraftfahrzeuge“ (260) → `motor_vehicle={value}` statt `{key}={value}`. Räder dürfen durch.
+- „Verbot für Fahrzeuge aller Art“ (250) mit „Radverkehr frei“ (1022-10) → `bicycle=yes` ergänzen{more}
+- 250 ohne „Radverkehr frei“ → gilt auch fürs Rad. Dann nur `traffic_sign=DE:250{plate}` ergänzen{more}
+- Radweg-Schild (237, 240 oder 241) → `bicycle=designated` ergänzen
+
+Trage das Schild am besten immer mit ein, zum Beispiel `traffic_sign=DE:260{plate}`. Die Radroute lass bitte, wie sie \
+ist.
+
+{UNSURE}
+
+---
+
+### 🖼️ Bild & Karte
+
+{_entrance_images(record)}
+
+{_map_lines(record)}
+
+---
+
+### 📚 Nützliche Links
+
+{_links(classify.ACCESS)}
+
+---
+
+Dass hier eine Radroute verläuft, ist nur ein Hinweis, kein Beleg: Trage bitte nur ein, was du auf Bildern siehst oder \
+vor Ort kennst.
+
+Viel Erfolg beim Prüfen und Mappen! 🗺️
+
+*Stand der OSM-Daten: {_date(record["as_of"])}. Schilder und Bilder: © Mapillary, CC BY-SA 4.0.*
+"""
+
+
+def _route_names(record, most: int = 3) -> str:
+    """ "Die Radroute „Rheinradweg“ führt", each name with a link to its relation."""
+    named = [f"[**„{name}“**]({_osm('relation', number)})" for number, name in record["relations"] if name]
+    if not named:
+        return f"[**Eine Radroute**]({_osm('relation', record['relations'][0][0])}) führt"
+    if len(named) == 1:
+        return f"Die Radroute {named[0]} führt"
+    if len(named) > most:
+        return f"Die Radrouten {', '.join(named[:most])} und {len(named) - most} weitere führen"
+    return f"Die Radrouten {', '.join(named[:-1])} und {named[-1]} führen"
+
+
+def _entrance_images(record) -> str:
+    highlight = "".join(f"&trafficSign[]={value}" for value in SIGNS | ANSWERS)
+    lines, shown = [], set()
+    for image in record.get("images") or []:
+        sign = image["sign"]
+        shown.add((image["entrance"], sign))
+        shows = AT_ENTRANCE.get(sign, CYCLEWAY_AT_ENTRANCE.format(sign=sign)) if sign else VIEW_IN
+        lines.append(
+            f"- 📷 [**Mapillary-Bild von der Einfahrt im {_side(record, image['entrance'])}**]"
+            f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
+            f"({shows} Aufgenommen am **{_date(image['date'])}**.)"
+        )
+    found = "Außerdem hat Mapillary an einer Einfahrt erkannt" if lines else "Mapillary hat an einer Einfahrt erkannt"
+    if not lines:
+        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
+        look = "Von den Einfahrten selbst gibt es kein passendes Bild. Schau, ob du eines aus der Nähe findest."
+        look = look if looked_without_result(record) else "Aufnahmen und erkannte Schilder hier."
+        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n({look})")
+    others = [
+        f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})"
+        for s in (record.get("signs") or []) + (record.get("look_at") or [])
+        if (s["entrance"], s["number"]) not in shown
+    ]
+    if others:
+        lines.append(f"- 🛑 {found}: {', '.join(others)}")
+    if record.get("covered", 0) >= 0.5:
+        lines.append(f"- 🎥 Auch auf dem Weg selbst gibt es Mapillary-Bilder{' in 360°' if record['pano'] else ''}.")
+    return "\n\n".join(lines)
+
+
+def _side(record, entrance: int) -> str:
+    """On which side of the way an entrance is, seen from the middle."""
+    lines = record["geometry"]["coordinates"]
+    points = lines if record["geometry"]["type"] == "LineString" else [p for line in lines for p in line]
+    lons, lats = zip(*points)
+    lon, lat = (min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2
+    door = record["entrances"][entrance]
+    towards = math.atan2((door["lon"] - lon) * math.cos(math.radians(lat)), door["lat"] - lat)
+    return SIDE[round(math.degrees(towards) / 45) % 8]
 
 
 def _what_happened(record) -> str:
@@ -317,18 +453,22 @@ def _image_line(record) -> str:
 
 
 def _map_lines(record) -> str:
-    start, end = record["route"]["start"], record["route"]["end"]
-    route = quote(f"{start[1]:.5f},{start[0]:.5f};{end[1]:.5f},{end[0]:.5f}", safe="")
     # The map of TILDA opens with the direction layer switched on for oneway streets.
     layers = "u2l1yy.u2x5.0" if record["campaign"] == "oneways" else "u2l1yy.twll.0"
     tilda = (
         f"https://tilda-geo.de/regionen/radinfra?map=17.4/{record['lat']:.5f}/{record['lon']:.5f}"
         f"&config={layers}&v=4&data=mapillary-cycleway-traffic-signs"
     )
-    return (
+    look = (
         f"- 🗺️ [**In radinfra.de bzw. TILDA ansehen**]({tilda}){BR}\n"
-        "(Hinweis: Ist hilfreich, um den aktuellen Stand der Radinfrastruktur vor Ort zu prüfen.)\n\n"
-        f"- 🧭 [**Fahrrad-Route auf openstreetmap.org**](https://www.openstreetmap.org/directions"
+        "(Hinweis: Ist hilfreich, um den aktuellen Stand der Radinfrastruktur vor Ort zu prüfen.)"
+    )
+    if not record["route"]:  # a ring has no ends to go between
+        return look
+    start, end = record["route"]["start"], record["route"]["end"]
+    route = quote(f"{start[1]:.5f},{start[0]:.5f};{end[1]:.5f},{end[0]:.5f}", safe="")
+    return (
+        f"{look}\n\n- 🧭 [**Fahrrad-Route auf openstreetmap.org**](https://www.openstreetmap.org/directions"
         f"?engine=fossgis_valhalla_bicycle&route={route}){BR}\n"
         "(Zeigt den Umweg. Etwa ein bis zwei Tage nach deiner Änderung sollte er weg sein.)"
     )

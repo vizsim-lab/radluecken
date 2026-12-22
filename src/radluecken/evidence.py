@@ -1,5 +1,6 @@
-"""Traffic signs that Mapillary detected close to a finding, from the weekly files of
-vizsim/mapillary_trafficsigns."""
+"""What Mapillary knows about a finding, from the weekly files on data.vizsim.de: traffic signs detected
+close to it (vizsim/mapillary_trafficsigns) and whether there are images of its ways at all
+(vizsim/mapillary_coverage)."""
 
 from __future__ import annotations
 
@@ -7,6 +8,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.csv
 import pyarrow.parquet as pq
 import pyproj
 import requests
@@ -17,6 +21,7 @@ from radluecken.network import METRIC_CRS
 
 SIGNS_URL = "https://data.vizsim.de/mapillary_trafficsigns/"
 MANIFEST = "ml-ts_metadata.json"
+COVERAGE_URL = "https://data.vizsim.de/mapillary_coverage/germany_osm-highways_mp-coverage_latest.csv"
 
 # Signs that say bicycles may ride here. The classes are Mapillary's.
 SIGNS = {
@@ -47,8 +52,11 @@ ONEWAY_ANSWERS = {
     "regulatory--one-way-right--g1": "220-20",
 }
 NUMBER = SIGNS | ANSWERS | ONEWAY_ANSWERS
+# What lets bicycles onto a farm track: also the signs that are about motor vehicles only.
+OPENS = frozenset({"237", "240", "241", "1022-10", "251", "260"})
 REACH_M = 25.0
 ANSWER_REACH_M = 15.0  # closer, so that it is about this way and not about the next
+ENTRANCE_REACH_M = 17.0  # from where the sign should stand to where it does, but not across the road
 SEEN_WITHIN_YEARS = 3
 ANSWER_WITHIN_YEARS = 6
 
@@ -63,18 +71,23 @@ def fetch_signs(folder: str | Path) -> None:
     manifest = requests.get(SIGNS_URL + MANIFEST, timeout=60)
     manifest.raise_for_status()
     for state in sorted(manifest.json()["bundeslaender"]):
-        file = folder / f"mapillary_traffic-signs_{state}_latest.parquet"
-        headers = {"If-Modified-Since": _http_date(file.stat().st_mtime)} if file.exists() else {}
-        with requests.get(SIGNS_URL + file.name, headers=headers, stream=True, timeout=120) as r:
-            if r.status_code == 304:
-                continue
-            r.raise_for_status()
-            part = file.with_suffix(".tmp")
-            with open(part, "wb") as f:
-                for chunk in r.iter_content(1 << 20):
-                    f.write(chunk)
-            part.replace(file)
-            print(f"{file.name}: {file.stat().st_size / 1e6:.0f} MB")
+        name = f"mapillary_traffic-signs_{state}_latest.parquet"
+        _mirror(SIGNS_URL + name, folder / name)
+
+
+def _mirror(url: str, file: Path) -> None:
+    """Download a file, unless the one on the server is no newer."""
+    headers = {"If-Modified-Since": _http_date(file.stat().st_mtime)} if file.exists() else {}
+    with requests.get(url, headers=headers, stream=True, timeout=120) as r:
+        if r.status_code == 304:
+            return
+        r.raise_for_status()
+        part = file.with_suffix(".tmp")
+        with open(part, "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+        part.replace(file)
+        print(f"{file.name}: {file.stat().st_size / 1e6:.0f} MB")
 
 
 def _http_date(timestamp: float) -> str:
@@ -156,3 +169,71 @@ def add_signs(records, signs) -> int:
         if oneway:
             record["cycleway_signs"] = sorted(cycleway)
     return sum(bool(r["signs"]) for r in records)
+
+
+def add_signs_at_entrances(records, signs) -> int:
+    """The same for farm tracks, by entrance: into "signs" those that let bicycles in, into "look_at"
+    those that do not, unless a plate below them says otherwise. Returns how many have any."""
+    points, lonlat, numbers, seen, ids = signs
+    doors = [(n, k, door) for n, r in enumerate(records) for k, door in enumerate(r["entrances"])]
+    transform = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform
+    places = shapely.points(*transform(*np.array([(door["lon"], door["lat"]) for *_, door in doors]).T))
+    i, j = shapely.STRtree(points).query(places, predicate="dwithin", distance=ENTRANCE_REACH_M)
+    for r in records:
+        r["signs"], r["look_at"] = [], []
+    known, taken = OPENS | set(ANSWERS.values()), set()
+    for metres, a, b in sorted(zip(shapely.distance(places[i], points[j]).tolist(), i.tolist(), j.tolist())):
+        n, k, _ = doors[a]
+        number = str(numbers[b])
+        # Of each number the nearest one, and each sign only where it is nearest.
+        if number not in known or (n, b) in taken or (n, k, number) in taken:
+            continue
+        taken |= {(n, b), (n, k, number)}
+        records[n]["signs" if number in OPENS else "look_at"].append(
+            {
+                "number": number,
+                "metres": round(metres),
+                "last_seen": str(seen[b]),
+                "id": str(ids[b]),
+                "lon": round(float(lonlat[b][0]), 6),
+                "lat": round(float(lonlat[b][1]), 6),
+                "entrance": k,
+            }
+        )
+    return sum(bool(r["signs"] or r["look_at"]) for r in records)
+
+
+# --- Coverage ---------------------------------------------------------------
+
+
+def fetch_coverage(file: str | Path) -> None:
+    """The ways with images: at least 60 % of them lie within 10 m of images of the last 30 months."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    _mirror(COVERAGE_URL, file)
+
+
+def read_coverage(file: str | Path, ways) -> dict[int, str]:
+    """way -> "pano" or "regular", for those of `ways` that have images."""
+    table = pyarrow.csv.read_csv(file)
+    table = table.filter(pc.is_in(table["osm_id"], pa.array(sorted(ways), pa.int64())))
+    return dict(zip(table["osm_id"].to_pylist(), table["mapillary_coverage"].to_pylist()))
+
+
+def add_coverage(records, file: str | Path) -> int:
+    """Put into each farm track which share of its length has images ("covered") and whether those are
+    360° images ("pano"), and into each entrance whether the ways one comes from have any. Entrances
+    with images come first. Returns how many have images on the way itself or at an entrance."""
+    ways = {e["id"] for r in records for e in r["elements"]}
+    ways |= {way for r in records for door in r["entrances"] for way in door["from"]}
+    images = read_coverage(file, ways)
+    for r in records:
+        there = [e for e in r["elements"] if e["id"] in images]
+        r["covered"] = round(sum(e["metres"] for e in there) / sum(e["metres"] for e in r["elements"]), 2)
+        r["pano"] = any(images[e["id"]] == "pano" for e in there)
+        for door in r["entrances"]:
+            kinds = {images.get(way) for way in door["from"]}
+            door["covered"] = "pano" if "pano" in kinds else "regular" if "regular" in kinds else None
+        r["entrances"].sort(key=lambda door: ("pano", "regular", None).index(door["covered"]))
+        r["lon"], r["lat"] = r["entrances"][0]["lon"], r["entrances"][0]["lat"]
+    return sum(bool(r["covered"] or r["entrances"][0]["covered"]) for r in records)
