@@ -51,6 +51,8 @@ def feature(record) -> dict:
         "routed_m": record["route"]["now"],
         "osm_date": record["as_of"],
     }
+    if record.get("place"):
+        properties["place"] = record["place"]
     if record["campaign"] == "oneways":
         properties |= {"rides_against": record["against"], "share_against": record["share"]}
     if record.get("signs"):

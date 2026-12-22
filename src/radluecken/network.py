@@ -76,7 +76,6 @@ class Network:
     node_tags: dict = field(default_factory=dict)  # node index -> tags of barriers
     blocked: np.ndarray = None  # node index -> stops a bicycle
     as_of: str = ""
-    places: tuple = ()  # (name, kind, inhabitants, x, y) of towns, villages and suburbs
 
     @cached_property
     def _way_offs(self):
@@ -109,7 +108,7 @@ def read_pbf(path: str | Path, ids: str | Path | None = None) -> Network:
 
     way_ids, versions, times, tags, offs = array("q"), array("i"), array("q"), [], array("q", [0])
     refs, lon, lat = array("q"), array("d"), array("d")
-    nodes, places, strings = {}, [], {}  # every string once: most values occur thousands of times
+    nodes, strings = {}, {}  # every string once: most values occur thousands of times
     once = strings.setdefault
     to_metres = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True)
     objects = (
@@ -122,8 +121,6 @@ def read_pbf(path: str | Path, ids: str | Path | None = None) -> Network:
         if o.is_node():
             if "barrier" in t:
                 nodes[o.id] = {once(k.k, k.k): once(k.v, k.v) for k in t}
-            if "place" in t and "name" in t:
-                places.append((t["name"], t["place"], _people(t), *to_metres.transform(o.lon, o.lat)))
             continue
         other = None
         if "highway" not in t:
@@ -193,17 +190,11 @@ def read_pbf(path: str | Path, ids: str | Path | None = None) -> Network:
         node_tags=node_tags,
         blocked=blocked,
         as_of=as_of,
-        places=tuple(places),
     )
 
 
-def _people(tags) -> int:
-    digits = "".join(c for c in tags.get("population", "") if c.isdigit())
-    return int(digits) if digits else {"city": 100_000, "town": 10_000}.get(tags["place"], 0)
-
-
 _TAGS = frozenset(TAGS)
-_KEYS = ("highway", "barrier", "route", "man_made", "railway", "public_transport", "place")
+_KEYS = ("highway", "barrier", "route", "man_made", "railway", "public_transport")
 
 
 @dataclass

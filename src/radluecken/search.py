@@ -31,6 +31,7 @@ def run(osm: regions.Osm, rides, within, out: Path, work: Path, wanted, min_ride
     out.mkdir(parents=True, exist_ok=True)
     todo = [box for box in wanted if not _done(out / f"{box.key}.json", as_of, min_rides)]
     print(f"{len(wanted)} boxes, {len(todo)} to do, OSM of {as_of}", flush=True)
+    places = regions.read_places(osm, work) if todo else []
     spawn = multiprocessing.get_context("spawn")
     failed = 0
     with ProcessPoolExecutor(jobs, mp_context=spawn, max_tasks_per_child=1) as pool:
@@ -42,7 +43,7 @@ def run(osm: regions.Osm, rides, within, out: Path, work: Path, wanted, min_ride
                     failed += _report(running, wait(running, return_when=FIRST_COMPLETED).done)
                 part = rides.cut(box.around(RIDES_AROUND_M))
                 area = regions.area_of(box, within)
-                running[pool.submit(_search, box, file, osm.ids, part, area, as_of, min_rides, out)] = box
+                running[pool.submit(_search, box, file, osm.ids, part, area, places, as_of, min_rides, out)] = box
             failed += _report(running, wait(running).done)
     shutil.rmtree(work, ignore_errors=True)
     if failed:
@@ -73,9 +74,9 @@ def _done(file: Path, as_of: date, min_rides: int) -> bool:
     return (result["as_of"], result["min_rides"]) == (as_of.isoformat(), min_rides)
 
 
-def _search(box, pbf, ids, rides, area, as_of, min_rides, out) -> str:
+def _search(box, pbf, ids, rides, area, places, as_of, min_rides, out) -> str:
     started = time.time()
-    result = search_box(box, pbf, ids, rides, area, as_of, min_rides)
+    result = search_box(box, pbf, ids, rides, area, places, as_of, min_rides)
     part = out / f"{box.key}.tmp"
     part.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     part.replace(out / f"{box.key}.json")
@@ -84,7 +85,7 @@ def _search(box, pbf, ids, rides, area, as_of, min_rides, out) -> str:
     return f"{box.key}: {n['gaps']} gaps, {n['oneways']} oneway streets, {time.time() - started:.0f} s"
 
 
-def search_box(box, pbf: Path, ids, rides, area, as_of: date, min_rides: int) -> dict:
+def search_box(box, pbf: Path, ids, rides, area, places, as_of: date, min_rides: int) -> dict:
     net = network.read_pbf(pbf, ids)
     groups, stats = gaps.find(net, rides, area)
     records, dropped = findings.from_gaps(groups, net, as_of, min_rides)
@@ -94,7 +95,7 @@ def search_box(box, pbf: Path, ids, rides, area, as_of: date, min_rides: int) ->
         tiles = pbf.with_name(f"{box.key}-valhalla")
         records, dropped["no detour in Valhalla"] = verify.confirm(records, verify.Valhalla(pbf, tiles))
         shutil.rmtree(tiles, ignore_errors=True)
-    findings.name_places(records, net)
+    findings.name_places(records, places)
     for record in records:
         record["around"] = findings.surroundings(record, net)
     return {

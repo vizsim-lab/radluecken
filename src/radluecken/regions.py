@@ -27,13 +27,14 @@ MOST = 200_000  # ridden segments in a box; with more it is cut in four (Berlin 
 MARGIN_M = 6000.0
 
 # What the network and Valhalla need: ways to ride on with their nodes, turn restrictions, cycle routes.
+PLACES = "n/place=city,town,village,suburb"
 OSMIUM_FILTER = (
     "w/highway",
     "w/route=ferry",
     "w/man_made=pier",
     "w/railway=platform",
     "w/public_transport=platform",
-    "n/place=city,town,village,suburb",
+    PLACES,
     "r/type=restriction",
     "r/route=bicycle",
 )
@@ -171,6 +172,21 @@ def prepare(source: str | Path, folder: str | Path) -> Osm:
     filtered.unlink()
     about.write_text(json.dumps(state))
     return osm
+
+
+def read_places(osm: Osm, work: Path) -> list[tuple]:
+    """(name, kind, inhabitants, x, y) of all towns, villages and suburbs, to say where a finding is."""
+    work.mkdir(parents=True, exist_ok=True)
+    file = work / "places.osm.pbf"
+    _osmium("tags-filter", "--overwrite", "-R", "-o", str(file), str(osm.file), PLACES)
+    to_metres = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True)
+    places = []
+    for o in osmium.FileProcessor(str(file), osmium.osm.NODE):
+        if "name" in o.tags:
+            digits = "".join(c for c in o.tags.get("population", "") if c.isdigit())
+            people = int(digits) if digits else {"city": 100_000, "town": 10_000}.get(o.tags["place"], 0)
+            places.append((o.tags["name"], o.tags["place"], people, *to_metres.transform(o.lon, o.lat)))
+    return places
 
 
 def osm_date(pbf: str | Path) -> date:

@@ -152,15 +152,18 @@ def test_the_file_says_how_old_it_is(world):
     assert world.net().as_of == AS_OF.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def test_findings_are_named_after_the_nearest_place(street):
-    street.way([(480, 0), (520, 0)], highway="footway")
-    street.node(700, 300, place="suburb", name="Westend")
-    street.node(2500, 0, place="town", name="Kleinstadt", population="9000")
-    street.node(9000, 0, place="city", name="Großstadt", population="600 000")
-    net = street.net()
-    records, _ = findings.from_gaps(gaps.find(net, street.rides())[0], net, TODAY)
-    findings.name_places(records, net)
-    assert records[0]["place"] == "Westend, Großstadt"
+def test_findings_are_named_after_the_nearest_place():
+    x, y = findings.TO_METRES.transform(13.0, 52.0)
+    places = [
+        ("Westend", "suburb", 0, x + 200, y),
+        ("Kleinstadt", "town", 9_000, x + 2_000, y),
+        ("Großstadt", "city", 600_000, x + 9_000, y),
+        ("Dorf", "village", 300, x - 50_000, y),
+    ]
+    near, far = {"lon": 13.0, "lat": 52.0}, {"lon": 12.3, "lat": 52.0}
+    findings.name_places([near, far], places)
+    assert near["place"] == "Westend, Großstadt"  # the big city reaches further than the small town
+    assert far["place"] == "Dorf"
 
 
 def test_the_surroundings_say_where_a_router_may_ride(street):

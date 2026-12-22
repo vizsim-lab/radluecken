@@ -68,14 +68,14 @@ def _degrees(x, y):
 
 
 def _way_line(net: Network, way: int, around=None):
-    """The way as a metric line; a long one only as far as it lies in `around`."""
+    """The way as a metric line; one of more than 60 m only as far as it lies in `around`."""
     s = net.segments(way)
     x = np.append(net.x[net.sa[s]], net.x[net.sb[s[-1]]])
     y = np.append(net.y[net.sa[s]], net.y[net.sb[s[-1]]])
     line = shapely.linestrings(np.stack([x, y], 1))
-    if around is not None and line.length > 300:
+    if around is not None and line.length > 60:
         part = shapely.intersection(line, around)
-        if not part.is_empty:
+        if part.length > 1:
             line = part
     return line
 
@@ -174,7 +174,7 @@ def _record(remaining, net, as_of):
     kinds = sorted({k for _, k in causes}, key=ORDER.index)
     lead = causes[0][0]
 
-    around = shapely.linestrings(main.line).buffer(80)
+    around = shapely.linestrings(main.line).buffer(30)
     if lead.reason == BARRIER:
         geometry = {"type": "Point", "coordinates": _degrees(lead.x, lead.y)}
     else:
@@ -258,11 +258,11 @@ def from_oneways(table, net: Network, as_of: date):
     return records
 
 
-def name_places(records, net: Network) -> None:
-    """Where each finding is, from the nearest place node: "Wedding, Berlin" or "Hiddensee"."""
-    if not net.places:
+def name_places(records, places) -> None:
+    """Where each finding is, by the nearest of regions.read_places: "Wedding, Berlin" or "Hiddensee"."""
+    if not places:
         return
-    names, kinds, people, x, y = zip(*net.places)
+    names, kinds, people, x, y = zip(*places)
     x, y = np.array(x), np.array(y)
     towns = np.flatnonzero([k in ("city", "town") for k in kinds])
     reach = np.sqrt(np.maximum(np.array(people)[towns], 1))  # a suburb belongs to the big city, not the small town

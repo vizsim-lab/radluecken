@@ -88,6 +88,7 @@ def test_from_map_and_rides_to_the_task_file(tmp_path, monkeypatch):
     against = town.way([(300, -400), (600, -400)], highway="residential", oneway="yes", name="Marktgasse")
     town.way([(600, -400), (1000, -400), (1000, 0)], highway="residential", name="Querstraße")
     town.ride([(300, -400), (600, -400)], there=50, back=45)
+    town.node(200, 900, place="town", name="Musterstadt", population="12.000")
 
     monkeypatch.setattr(paths, "MOVEBIS", town.rides_file())
     monkeypatch.setattr(paths, "DATA", tmp_path / "data")
@@ -99,6 +100,7 @@ def test_from_map_and_rides_to_the_task_file(tmp_path, monkeypatch):
     records, about = search.collect(boxes)
     assert {r["id"] for r in records} == {f"way/{footway}@untagged", f"way/{against}@oneway"}
     assert all(r["route"]["now"] > 1.25 * r["route"]["ridden"] + 100 for r in records)
+    assert {r["place"] for r in records} == {"Musterstadt"}
     assert not (tmp_path / "work").exists()
 
     written = {f: f.stat().st_mtime_ns for f in boxes.iterdir()}
