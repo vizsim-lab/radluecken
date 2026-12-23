@@ -536,10 +536,11 @@ def _cycleway_images(record) -> str:
     return "\n\n".join(lines)
 
 
-# What was detected where a cycleway is missing on the map.
-WHERE_MISSING = AT_CYCLEWAY | {
+# What was detected where a cycleway is missing on the map. Below one in six of the blue signs hangs "Ende".
+WHERE_MISSING = {number: f"{words} Steht „Ende“ darunter, hört er dort auf." for number, words in AT_CYCLEWAY.items()}
+WHERE_MISSING |= {
     "239": "Hier wurde ein Gehweg-Schild (239) erkannt. Hängt „Radverkehr frei“ darunter?",
-    "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt.",
+    "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt. Hängt es unter einem Gehweg-Schild (239)?",
 }
 VIEW_BESIDE_ROAD = "Blick auf die Straße. Liegt daneben ein Radweg?"
 NO_IMAGE_BESIDE = (

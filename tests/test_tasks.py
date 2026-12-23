@@ -397,7 +397,7 @@ def test_the_images_where_a_cycleway_is_missing():
     signs = [blue("240"), blue("237")]
     text = instructions.text(stretch(images=[seen("1", "cycleway", "240", cycleway=0)], signs=signs))
     assert "[**Mapillary-Bild vom Schild auf der Ostseite**](https://www.mapillary.com/app/?pKey=1&" in text
-    assert "„Gemeinsamer Geh- und Radweg“ (240) erkannt. Aufgenommen am" in text and "DE:237)" in text
+    assert "(240) erkannt. Steht „Ende“ darunter, hört er dort auf. Aufgenommen am" in text and "DE:237)" in text
     text = instructions.text(stretch(images=[seen("2", "road")]))
     assert "(Blick auf die Straße. Liegt daneben ein Radweg? Aufgenommen am" in text
     assert "**Kein Mapillary-Bild:** Ob dort ein Radweg liegt" in instructions.text(stretch(images=[]))
