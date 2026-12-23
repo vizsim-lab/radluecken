@@ -1,0 +1,6 @@
+```
+/home/runner/work/radluecken/radluecken/data/out/missing_cycleways.json: 324 missing-cycleways; no record for {'ring': 2, 'a cycleway for both directions on the other side': 170, 'a side road or track beside it': 36, 'a cycleway that swings away from the road': 18, 'a cycleway further away': 7, 'outside': 1, 'in another campaign': 1}
+a blue sign beside 55 of 324 roads without their cycleway
+images for 276 of 324 findings
+cycle_routes/missing_cycleways/tasks_missing_cycleways.ndjson: 324 tasks (178 no_cycleway, 146 path_without_bicycle; priority 129 high, 156 medium, 39 low)
+```
