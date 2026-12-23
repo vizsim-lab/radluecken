@@ -1,6 +1,6 @@
 # Cycle routes beside their cycleway
 
-**Radrouten in Deutschland: Gehört die Route auf den Radweg daneben?** · [MapRoulette 57662](https://maproulette.org/challenge/57662) · 681 tasks · still unlisted · `#route-beside-cycleway_cycle-routes`
+**Radrouten in Deutschland: Gehört die Route auf den Radweg daneben?** · [MapRoulette 57662](https://maproulette.org/challenge/57662) · 681 tasks · public since 23 December 2026 · `#route-beside-cycleway_cycle-routes`
 
 `bicycle=use_sidepath` on a road says that the cycleway beside it is compulsory. A signed cycle route cannot run on that road, but many relations still do, mostly because the cycleway was mapped later. A router that follows the relation gets stuck there.
 
