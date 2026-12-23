@@ -39,7 +39,7 @@ class Campaign:
     hashtag: str  # one per campaign, so their changesets can be told apart
     changeset_source: str = "Mapillary; local knowledge"
     info_url: str | None = WEBSITE
-    # Its number on MapRoulette. Only the website needs it, an upload finds the challenge without.
+    # Its number on MapRoulette. With it the challenge is on the website, an upload finds it without.
     challenge: int | None = None
 
     @property

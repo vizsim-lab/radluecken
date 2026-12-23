@@ -56,6 +56,7 @@ const $ = (id) => document.getElementById(id);
 const number = (n) => n.toLocaleString("de");
 const day = (iso) => iso.split("-").reverse().join(".");
 const isDone = (spot) => spot.state !== "open";
+const isPreview = (spot) => !about.challenges[spot.campaign].public; // not public on MapRoulette yet
 const dot = (spot) => (isDone(spot) ? "done" : CAMPAIGNS[spot.campaign].dot);
 const onRoute = (spot) => spot.route || CAMPAIGNS[spot.campaign].dot === "cycleroute";
 const distance = (m) => (m < 995 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${number(Math.round(m / 100) / 10)} km`);
@@ -253,7 +254,7 @@ function fillList() {
         ? element("b", spot.rides, { title: "Radfahrten" })
         : element("b", distance(spot.length), { title: "Länge", className: "length" }),
       text,
-      element("span", isDone(spot) ? STATES[spot.state] : PRIORITIES[spot.priority]),
+      element("span", isDone(spot) ? STATES[spot.state] : isPreview(spot) ? "Vorschau" : PRIORITIES[spot.priority]),
     );
     row.setAttribute("aria-current", spot === current);
     row.onclick = () => choose(spot);
@@ -346,11 +347,13 @@ async function open(spot) {
     if (row.top < box.top || row.bottom > box.bottom) list.scrollTop += row.top - box.top - 60;
   }
   $("where").textContent = label(spot);
-  const challenge = about.challenges[spot.campaign];
+  const challenge = about.challenges[spot.campaign].id;
   $("action").hidden = !challenge;
   $("open").href = `${MAPROULETTE}${challenge}${spot.task ? `/task/${spot.task}` : ""}`;
-  $("open").textContent = spot.task ? "Auf MapRoulette öffnen" : "Zur Challenge auf MapRoulette";
+  $("open").textContent = spot.task ? `Auf MapRoulette ${isPreview(spot) ? "ansehen" : "öffnen"}` : "Zur Challenge auf MapRoulette";
   $("stand").textContent = about.asked ? `Stand vom ${day(about.asked)}: ${STATES[spot.state]}` : "";
+  $("stand").hidden = isPreview(spot);
+  $("preview").hidden = !isPreview(spot);
   draw();
 
   const degree = `${Math.floor(spot.lon)}_${Math.floor(spot.lat)}`;
@@ -547,9 +550,8 @@ try {
   about = all;
   $("osm").textContent = day(all.osm);
 
-  // Only what is public has a challenge here.
   const count = (test) => number(spots.filter(test).length);
-  const here = CAMPAIGNS.map((campaign, c) => ({ ...campaign, c, challenge: all.challenges[c] })).filter((c) => c.challenge);
+  const here = CAMPAIGNS.map((campaign, c) => ({ ...campaign, c, challenge: all.challenges[c] })).filter((c) => c.challenge?.id);
   for (const [name, value] of [
     ...here.map(({ name, c }) => [name, count((s) => s.campaign === c)]),
     ...(all.asked ? [["erledigt", count(isDone)]] : []),
@@ -559,9 +561,11 @@ try {
     $("sums").append(pair);
   }
   here.forEach(({ id, name, c, challenge }, i) => {
-    $("campaign").append(element("option", name, { value: c }));
+    const preview = challenge.public ? "" : " (Vorschau)";
+    $("campaign").append(element("option", name + preview, { value: c }));
     if (i) $("challenges").append(i < here.length - 1 ? ", " : " und ");
-    $("challenges").append(element("a", name, { href: MAPROULETTE + challenge, target: "_blank", rel: "noopener" }));
+    const link = element("a", name, { href: MAPROULETTE + challenge.id, target: "_blank", rel: "noopener" });
+    $("challenges").append(link, preview);
     for (const passage of document.querySelectorAll(`[data-about~="${id}"]`)) passage.hidden = false;
   });
   const kinds = Object.keys(KINDS).map((kind) => [kind, spots.filter((s) => s.kind === kind).length]);
