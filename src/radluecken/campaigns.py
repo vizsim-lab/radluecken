@@ -128,5 +128,6 @@ Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](h
         comment="Radroute von der Straße auf den benutzungspflichtigen Radweg umgehängt",
         hashtag="#route-beside-cycleway_cycle-routes",
         info_url="https://github.com/vizsim-lab/radluecken",
+        challenge=57662,
     ),
 }
