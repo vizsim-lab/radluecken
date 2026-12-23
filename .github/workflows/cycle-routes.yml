@@ -1,10 +1,13 @@
-# Farm tracks on signed cycle routes that OSM closes to bicycles: search, evidence, task texts.
+# Signed cycle routes that do not fit the tags of their ways: search, evidence, task texts.
+#
+#   farm-tracks   the route is on a farm track that is closed to bicycles
+#   sidepaths     the route is on a road that is closed because of the cycleway beside it
 #
 # Only on the branch "cycle-routes", started by a push to it. It uses the OSM data that an earlier run of
 # "Search Germany" prepared and the newest files of data.vizsim.de: which ways Mapillary covers and which
-# traffic signs it has detected. The result goes to the folder cycle_routes/farm_tracks/ of this branch.
+# traffic signs it has detected. The results go to the folder cycle_routes/ of this branch.
 # Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette", run on this branch.
-name: Farm tracks on cycle routes
+name: Cycle routes
 
 on:
   push:
@@ -29,9 +32,18 @@ env:
   OSM_RUN: "51059932384" # OSM of 21 December 2026
 
 jobs:
-  farm-tracks:
+  search:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { command: farm-tracks, campaign: farm_tracks }
+          - { command: sidepaths, campaign: sidepaths }
+    name: ${{ matrix.command }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      OUT: cycle_routes/${{ matrix.campaign }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -56,29 +68,32 @@ jobs:
           evidence.fetch_signs(paths.SIGNS); evidence.fetch_coverage(paths.COVERAGE)"
       - name: Search and write the tasks
         run: |
-          mkdir -p cycle_routes/farm_tracks
+          mkdir -p "$OUT"
           {
             echo '```'
-            uv run --locked radluecken farm-tracks --known data/last/findings.json
-            uv run --locked radluecken tasks --findings data/out/farm_tracks.json --out cycle_routes/farm_tracks
+            uv run --locked radluecken ${{ matrix.command }} --known data/last/findings.json
+            uv run --locked radluecken tasks --findings data/out/${{ matrix.campaign }}.json --out "$OUT"
             echo '```'
-          } | tee cycle_routes/farm_tracks/log.txt
-          cat cycle_routes/farm_tracks/log.txt >> "$GITHUB_STEP_SUMMARY"
+          } | tee "$OUT/log.txt"
+          cat "$OUT/log.txt" >> "$GITHUB_STEP_SUMMARY"
         env:
           # Optional: with it every task links to the newest images instead of the Mapillary map.
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
       - name: Two sheets of sample images
         # Only to judge the choice by eye, so it may fail.
         continue-on-error: true
-        run: |
-          uv run --script scripts/contact_sheet.py cycle_routes/farm_tracks/findings.json cycle_routes/farm_tracks
+        run: uv run --script scripts/contact_sheet.py "$OUT/findings.json" "$OUT"
         env:
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
       - name: Keep the result on this branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cycle_routes
+          git add "$OUT"
           git diff --cached --quiet && exit 0  # nothing new
-          git commit -q -m "Farm tracks of $(date +%F), run $GITHUB_RUN_ID"
-          git push origin HEAD:cycle-routes
+          git commit -q -m "${{ matrix.command }} of $(date +%F), run $GITHUB_RUN_ID"
+          for attempt in 1 2 3; do  # the other search may push at the same time
+            git pull -q --rebase origin cycle-routes && git push origin HEAD:cycle-routes && exit 0
+            sleep 5
+          done
+          exit 1

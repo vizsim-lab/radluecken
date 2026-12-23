@@ -105,4 +105,28 @@ Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](h
         info_url="https://github.com/vizsim-lab/radluecken",
         challenge=57661,
     ),
+    "sidepaths": Campaign(  # the same
+        name="Radrouten in Deutschland: Gehört die Route auf den Radweg daneben?",
+        description="""\
+Hier liegen Radrouten in OSM auf der Straße, obwohl die für Fahrräder gesperrt ist: `bicycle=use_sidepath` heißt, dass \
+man den Radweg daneben benutzen muss. Der ist als eigener Weg eingetragen und führt durch. Dann gehört auch die Route \
+auf den Radweg. Jede Aufgabe nennt die Straße, die aus der Route heraus muss, und die Radwege, die hinein gehören.
+
+**Für wen?** Du solltest schon einmal eine Relation bearbeitet haben.
+
+**So entstehen die Aufgaben:** Ein Skript vergleicht die Radrouten in OSM mit den Tags der Straßen und sucht für \
+jede Richtung den Radweg daneben. Zuerst kommen Radwege, die beide Richtungen nutzen und an denen ein blaues Schild \
+bekannt ist, weil Mapillary es erkannt hat oder weil es schon in OSM steht. Zuletzt kommen Straßen, die für jede \
+Richtung einen eigenen Radweg haben.
+
+**Wichtig:** Die Vorschläge kommen nur aus OSM-Daten. Bitte prüfe am Schild, ob der Radweg wirklich \
+benutzungspflichtig ist. Lässt es sich nicht erkennen, überspringe die Aufgabe, statt zu raten.
+
+Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](https://data.vizsim.de/).
+""",
+        difficulty="expert",
+        comment="Radroute von der Straße auf den benutzungspflichtigen Radweg umgehängt",
+        hashtag="#route-beside-cycleway_cycle-routes",
+        info_url="https://github.com/vizsim-lab/radluecken",
+    ),
 }

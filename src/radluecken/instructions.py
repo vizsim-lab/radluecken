@@ -9,7 +9,7 @@ import math
 from datetime import date
 from urllib.parse import quote
 
-from radluecken import classify
+from radluecken import classify, sidepaths
 from radluecken.evidence import ANSWERS, ONEWAY_ANSWERS, SIGNS
 
 # A hard line break in Markdown is two spaces at the end of a line. A constant, because
@@ -153,6 +153,8 @@ def text(record) -> str:
     """The task text of one finding, in Markdown."""
     if record["campaign"] == "farm_tracks":
         return _of_farm_track(record)
+    if record["campaign"] == "sidepaths":
+        return _of_sidepath(record)
     kind = record["kinds"][0]
     parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
     elements = _elements(record["elements"])
@@ -166,7 +168,7 @@ def text(record) -> str:
         parts.append(f"🚲 **Hier verläuft die Radroute {names}.**{clue}")
     parts.append(f"---\n\n### 🔍 Bitte prüfen\n\n{_check(record)}")
     parts.append(f"---\n\n### 🖼️ Bild & Karte\n\n{_image_line(record)}\n\n{_map_lines(record)}")
-    parts.append(f"---\n\n### 📚 Nützliche Links\n\n{_links(kind)}")
+    parts.append(f"---\n\n### 📚 Nützliche Links\n\n{_links(*LINKS[kind])}")
     parts.append(
         "---\n\nDie Radfahrten sind nur ein Hinweis, keine Quelle: Trage bitte nur ein, was du auf Bildern "
         "siehst oder vor Ort kennst.\n\nViel Erfolg beim Prüfen und Mappen! 🗺️\n\n"
@@ -246,7 +248,7 @@ ist.
 
 ### 📚 Nützliche Links
 
-{_links(classify.ACCESS)}
+{_links(*LINKS[classify.ACCESS])}
 
 ---
 
@@ -309,7 +311,231 @@ def _side(record, entrance: int) -> str:
     lon, lat = (min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2
     door = record["entrances"][entrance]
     towards = math.atan2((door["lon"] - lon) * math.cos(math.radians(lat)), door["lat"] - lat)
-    return SIDE[round(math.degrees(towards) / 45) % 8]
+    return _compass(math.degrees(towards))
+
+
+# What was detected at the cycleway beside a road.
+AT_CYCLEWAY = {
+    "237": "Hier wurde das blaue Schild „Radweg“ (237) erkannt.",
+    "240": "Hier wurde das blaue Schild „Gemeinsamer Geh- und Radweg“ (240) erkannt.",
+    "241": "Hier wurde das blaue Schild „Getrennter Rad- und Gehweg“ (241) erkannt.",
+    "239": "Hier wurde ein Gehweg-Schild (239) erkannt. Hängt am Weg auch ein blaues Radweg-Schild?",
+}
+ROUTE_PAGES = [
+    ("Radrouten und ihre Rollen", WIKI + "Tag:route=bicycle"),
+    ("bicycle=use_sidepath", WIKI + "Tag:bicycle=use_sidepath"),
+]
+VIEW_OF_ROAD = "Blick auf die Straße. Hängt am Radweg daneben ein blaues Schild?"
+
+MOVE = """\
+**So hängst du die Route um:**
+
+- **iD:** Klicke den Radweg an und füge ihn unten unter „Relationen“ mit „+“ zur Radroute hinzu. Klicke danach die \
+Straße an und entferne sie dort aus der Radroute.
+- **JOSM:** Setze im Relationseditor den Radweg an die Stelle der Straße."""
+MOVE_ALL = "- Bitte hänge {n} Radrouten um, nicht nur eine."
+MOVE_ROLES = "- Die Rolle `forward` heißt: in Zeichenrichtung des Wegs. `backward` heißt: dagegen."
+MOVE_ENDS = """\
+- An beiden Enden muss die Route ohne Lücke weitergehen. Reicht ein Radweg weiter, als sie ihm folgt, teile ihn dort \
+vorher auf.
+- Buslinien und andere Relationen bleiben auf der Straße."""
+TAKE_OUT = """\
+**So geht es:** Klicke in iD die Straße an und entferne sie unten unter „Relationen“ aus der Radroute. In JOSM geht \
+das im Relationseditor. Buslinien und andere Relationen bleiben auf der Straße."""
+GOES_ON = """\
+**Schau auch weiter im {where}:** Dort läuft die Route auf der Straße weiter, und daneben liegt wieder ein Radweg. Nur \
+ist die Straße dort nicht gesperrt. Hängt auch dort ein blaues Schild, ergänze `bicycle=use_sidepath` und hänge die \
+Route gleich mit um."""
+
+
+def _of_sidepath(record) -> str:
+    """The same for a cycle route on a road that is closed to bicycles because of the cycleway beside it."""
+    relations, ways = record["relations"], record["cycleways"]
+    many, moved = len(relations) > 1, all(r["moved"] for r in relations)
+    if moved:
+        action, how = "Nimm die Straße aus der Route.", TAKE_OUT
+    else:
+        action = "Hänge die Route auf den Radweg um."
+        steps = [
+            MOVE,
+            MOVE_ALL.format(n="beide" if len(relations) == 2 else f"alle {len(relations)}") if many else None,
+        ]
+        steps += [MOVE_ROLES if any(e["role"] for way in ways for e in way["elements"]) else None, MOVE_ENDS]
+        how = "\n".join(step for step in steps if step)
+    if record["goes_on"]:
+        how += "\n\n" + GOES_ON.format(where=" und im ".join(map(_compass, record["goes_on"])))
+    return f"""\
+### 🚧 Aufgabe: Gehört die Radroute hier auf den Radweg?
+
+{_on_road(record, moved)}
+
+**Das muss aus der Route heraus:**
+
+{_elements(record["elements"])}
+
+{_into_route(record, moved)}
+
+---
+
+### 🔍 Bitte prüfen
+
+Es kommt auf das Schild am Radweg an:
+
+- blaues Schild (237, 240 oder 241) → {action} `bicycle=use_sidepath` bleibt an der Straße.
+- kein blaues Schild → Dann muss man den Radweg nicht benutzen. Setze an der Straße `bicycle=optional_sidepath` und \
+lass die Route, wie sie ist.
+
+{how}
+
+{UNSURE}
+
+---
+
+### 🖼️ Bild & Karte
+
+{_cycleway_images(record)}
+
+{_tilda_line(record)}
+
+{_route_lines(record)}
+
+---
+
+### 📚 Nützliche Links
+
+{_links("240", ROUTE_PAGES)}
+
+---
+
+Die Vorschläge kommen aus einem Skript, das nur OSM-Daten vergleicht. Übernimm sie bitte nicht ungeprüft.
+
+Viel Erfolg beim Prüfen und Mappen! 🗺️
+
+*Stand der OSM-Daten: {_date(record["as_of"])}. Schilder und Bilder: © Mapillary, CC BY-SA 4.0.*
+"""
+
+
+def _on_road(record, moved: bool) -> str:
+    """Which routes are on which road, and what lies beside it."""
+    relations, ways, tags = record["relations"], record["cycleways"], record["elements"][0]["tags"]
+    many = len(relations) > 1
+    if many:
+        lead = f"**{len(relations)} Radrouten** führen"
+    elif relations[0]["name"]:
+        lead = f"Die Radroute {_relation(relations[0])} führt"
+    else:
+        lead = f"[**Eine Radroute**]({_osm('relation', relations[0]['id'])}) führt"
+    names = [f"**„{name}“**" for name in dict.fromkeys(e["name"] for e in record["elements"]) if name]
+    street = f"den Straßen {names[0]} und {names[1]}. Die sind" if len(names) > 1 else "der Straße"
+    street = street if len(names) > 1 else " ".join([street, *names]) + ". Die ist"
+    tag = next(k for k in ("bicycle", "bicycle:forward", "bicycle:backward") if tags.get(k) == "use_sidepath")
+    if moved:
+        beside = "Auf dem Radweg liegt die Route schon, nur die Straße ist noch nicht heraus."
+    else:
+        if len(ways) == 2:
+            beside = "Für jede Richtung ist daneben ein eigener Radweg eingetragen, und beide führen durch."
+        elif ways[0]["towards"] is None:
+            beside = "Der ist als eigener Weg eingetragen und führt durch, in beiden Richtungen derselbe."
+        else:
+            towards = _compass(ways[0]["towards"])
+            beside = f"Die Route führt hier nur Richtung {towards}. Dafür ist ein Radweg eingetragen, der durchführt."
+        beside += f" Stimmt das, {'gehören auch die Routen' if many else 'gehört auch die Route'} dorthin."
+    if sidepaths.signed(record):
+        beside += " Das blaue Schild steht schon in OSM."
+    out = (
+        f"{lead} hier **{metres(record['length'])}** auf {street} in OSM für Fahrräder gesperrt: "
+        f"`{tag}=use_sidepath` heißt, dass man den Radweg daneben benutzen muss. {beside}"
+    )
+    if not many:
+        return out
+    lines = []
+    for r in relations:
+        only = f"nur Richtung {_compass(r['towards'])}" if r["towards"] is not None else None
+        there = "liegt schon auf dem Radweg, nur die Straße muss heraus" if r["moved"] and not moved else None
+        lines.append(f"- {_relation(r)}" + _notes(only, there))
+    return out + "\n\n**Diese Radrouten sind es:**\n\n" + "\n".join(lines)
+
+
+def _relation(relation) -> str:
+    name = f"„{relation['name']}“" if relation["name"] else f"Relation {relation['id']}, ohne Namen"
+    return f"[**{name}**]({_osm('relation', relation['id'])})"
+
+
+def _notes(*notes) -> str:
+    notes = [note for note in notes if note]
+    return f" – {', '.join(notes)}" if notes else ""
+
+
+def _into_route(record, moved: bool) -> str:
+    """The cycleways that have to go into the routes, by direction and with their roles."""
+    ways, numbers = record["cycleways"], {r["id"] for r in record["relations"]}
+
+    def lines(way, most=15):
+        out = []
+        for e in way["elements"]:
+            shown = ("highway", "bicycle", "oneway", "traffic_sign")
+            tags = " ".join(f"`{k}={e['tags'][k]}`" for k in shown if k in e["tags"])
+            role = f" mit Rolle `{e['role']}`" if e["role"] and not moved else ""
+            there = (
+                "schon in der Route" if set(e["on"]) == numbers else "schon in einer der Routen" if e["on"] else None
+            )
+            longer = "reicht weiter als die Straße" if e["longer"] else None
+            notes = "" if moved else _notes(there, longer)
+            out.append(f"- [**Weg {e['id']}**]({_osm('way', e['id'])}){role}: {tags}{notes}")
+        if len(out) > most:
+            out[most - 1 :] = [f"- und {len(out) - most + 1} weitere Wege dazwischen"]
+        return "\n".join(out)
+
+    if moved:
+        return "**Auf diesem Radweg liegt sie schon:**\n\n" + "\n".join(map(lines, ways))
+    if ways[0]["towards"] is None:
+        return f"**Das gehört hinein:**\n\n{lines(ways[0])}"
+    return "\n\n".join(f"**Das gehört hinein, Richtung {_compass(w['towards'])}:**\n\n{lines(w)}" for w in ways)
+
+
+def _cycleway_images(record) -> str:
+    known = {value: number for value, number in (SIGNS | ANSWERS).items() if number in AT_CYCLEWAY}
+    highlight = "".join(f"&trafficSign[]={value}" for value in known)
+    lines, shown = [], set()
+    for image in record.get("images") or []:
+        sign = image["sign"]
+        shown.add(sign)
+        where = "vom Schild am Radweg" if sign else "von der Straße"
+        if sign and len(record["cycleways"]) > 1:
+            where += f" Richtung {_compass(record['cycleways'][image['cycleway']]['towards'])}"
+        lines.append(
+            f"- 📷 [**Mapillary-Bild {where}**]"
+            f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
+            f"({AT_CYCLEWAY[sign] if sign else VIEW_OF_ROAD} Aufgenommen am **{_date(image['date'])}**.)"
+        )
+    if not lines:
+        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
+        if looked_without_result(record) and not sidepaths.signed(record):
+            lines.append(NO_IMAGE)
+        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
+    others = {}
+    for sign in (record.get("signs") or []) + (record.get("look_at") or []):
+        if sign["number"] not in shown:
+            others.setdefault(sign["number"], sign["last_seen"])  # the newest come first
+    if others:
+        found = ", ".join(f"[**{n}**]({SIGN_TOOL}{n}) (zuletzt {_date(seen)})" for n, seen in others.items())
+        lines.append(f"- 🛑 {'Außerdem hat Mapillary' if shown - {None} else 'Mapillary hat'} hier erkannt: {found}")
+    return "\n\n".join(lines)
+
+
+def _route_lines(record) -> str:
+    """Where to see the route, and where to see after the edit whether it has a gap."""
+    number = next((r for r in record["relations"] if not r["moved"]), record["relations"][0])["id"]
+    trails = f"https://cycling.waymarkedtrails.org/#route?id={number}&map=16/{record['lat']:.5f}/{record['lon']:.5f}"
+    return (
+        f"- 🧭 [**Route auf Waymarked Trails ansehen**]({trails}){BR}\n(Zeigt den ganzen Verlauf.)\n\n"
+        f"- ✅ [**Route auf Lücken prüfen**](https://ra.osmsurround.org/analyzeRelation?relationId={number}){BR}\n"
+        "(Nach deiner Änderung: „no cache“ ankreuzen und neu laden.)"
+    )
+
+
+def _compass(degrees: float) -> str:
+    return SIDE[round(degrees / 45) % 8]
 
 
 def _what_happened(record) -> str:
@@ -455,17 +681,21 @@ def _image_line(record) -> str:
     return "\n\n".join(lines)
 
 
-def _map_lines(record) -> str:
+def _tilda_line(record) -> str:
     # The map of TILDA opens with the direction layer switched on for oneway streets.
     layers = "u2l1yy.u2x5.0" if record["campaign"] == "oneways" else "u2l1yy.twll.0"
     tilda = (
         f"https://tilda-geo.de/regionen/radinfra?map=17.4/{record['lat']:.5f}/{record['lon']:.5f}"
         f"&config={layers}&v=4&data=mapillary-cycleway-traffic-signs"
     )
-    look = (
+    return (
         f"- 🗺️ [**In radinfra.de bzw. TILDA ansehen**]({tilda}){BR}\n"
         "(Hinweis: Ist hilfreich, um den aktuellen Stand der Radinfrastruktur vor Ort zu prüfen.)"
     )
+
+
+def _map_lines(record) -> str:
+    look = _tilda_line(record)
     if not record["route"]:  # a ring has no ends to go between
         return look
     start, end = record["route"]["start"], record["route"]["end"]
@@ -477,8 +707,7 @@ def _map_lines(record) -> str:
     )
 
 
-def _links(kind) -> str:
-    signs, pages = LINKS[kind]
+def _links(signs, pages) -> str:
     lines = [f"- 🛑 [**Traffic Sign Tool** – DE:{signs}]({SIGN_TOOL}{signs})"] if signs else []
     lines += [f"- 🚴 [**OSM-Wiki: {title}**]({url})" for title, url in pages]
     lines.append(

@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from records import gap, street, track
+from records import cycleway, gap, road, street, track
 
 from radluecken import classify, instructions, tasks
 from radluecken.campaigns import CAMPAIGNS
@@ -226,10 +226,123 @@ def test_the_task_of_a_farm_track():
     assert "rides" not in p
 
 
+def blue(number="240", where=0):
+    seen_there = {"last_seen": "2026-05-01", "id": "9", "lon": 8.0, "lat": 52.0, "metres": 1}
+    return {"number": number, "cycleway": where} | seen_there
+
+
+def test_text_of_a_route_beside_its_cycleway():
+    text = instructions.text(road())
+    assert (
+        "Die Radroute [**„Weserradweg“**](https://www.openstreetmap.org/relation/33) führt hier **510 m** auf" in text
+    )
+    assert "der Straße **„Weststraße“**. Die ist in OSM für Fahrräder gesperrt: `bicycle=use_sidepath`" in text
+    assert "führt durch, in beiden Richtungen derselbe. Stimmt das, gehört auch die Route dorthin.\n" in text
+    out, into = text.split("**Das gehört hinein:**")
+    assert "- [**Weg 123**](https://www.openstreetmap.org/way/123) „Weststraße“: `highway=secondary`" in out
+    assert "- [**Weg 456**](https://www.openstreetmap.org/way/456): `highway=path` `bicycle=designated`\n" in into
+    assert "Hänge die Route auf den Radweg um. `bicycle=use_sidepath` bleibt an der Straße." in into
+    assert "→ Dann muss man den Radweg nicht benutzen. Setze an der Straße `bicycle=optional_sidepath`" in into
+    assert "route?id=33&map=16/52.00230/8.00000" in text and "analyzeRelation?relationId=33" in text
+    for word in ("Rolle `", "Radrouten um", "Schau auch weiter", "Radfahrten", "fossgis", "schon in OSM", "None"):
+        assert word not in text
+
+
+def test_a_cycleway_for_each_direction_has_a_role():
+    [way] = road()["cycleways"]
+    up = way | {"towards": 10, "elements": [cycleway(1, "forward", longer=True), cycleway(2, "forward", on=[33])]}
+    down = way | {"towards": 190, "elements": [cycleway(3, "backward", tags={"highway": "cycleway", "oneway": "no"})]}
+    images = [seen("1", "cycleway", "241", cycleway=1)]
+    text = instructions.text(road(cycleways=[up, down], goes_on=[10, 190], images=images))
+    assert "Für jede Richtung ist daneben ein eigener Radweg eingetragen, und beide führen durch." in text
+    north, south = text.split("**Das gehört hinein, Richtung Norden:**")[1].split("hinein, Richtung Süden:**")
+    assert "/way/1) mit Rolle `forward`: `highway=path` `bicycle=designated` – reicht weiter als die Straße\n" in north
+    assert "/way/2) mit Rolle `forward`: `highway=path` `bicycle=designated` – schon in der Route\n" in north
+    assert "/way/3) mit Rolle `backward`: `highway=cycleway` `oneway=no`\n" in south
+    assert "Die Rolle `forward` heißt: in Zeichenrichtung des Wegs." in text
+    assert "**Schau auch weiter im Norden und im Süden:**" in text
+    assert "[**Mapillary-Bild vom Schild am Radweg Richtung Süden**](https://www.mapillary.com/app/?pKey=1&" in text
+    one = instructions.text(road(cycleways=[up]))
+    assert "Die Route führt hier nur Richtung Norden." in one and "**Das gehört hinein, Richtung Norden:**" in one
+
+
+def test_all_routes_on_the_road_are_named():
+    relations = [
+        {"id": 1, "name": "Weserradweg", "towards": None, "moved": False},
+        {"id": 2, "name": None, "towards": 180, "moved": False},
+        {"id": 3, "name": "Dorfrunde", "towards": None, "moved": True},
+    ]
+    [way] = road()["cycleways"]
+    ways = [way | {"elements": [cycleway(7, on=[3]), cycleway(8, on=[1, 2, 3], longer=True)]}]
+    [e] = road()["elements"]
+    text = instructions.text(road(relations=relations, cycleways=ways, elements=[e, e | {"id": 9, "name": "Am Markt"}]))
+    assert "**3 Radrouten** führen hier **510 m** auf den Straßen **„Weststraße“** und **„Am Markt“**. Die sind" in text
+    assert "gehören auch die Routen dorthin" in text and "Bitte hänge alle 3 Radrouten um" in text
+    assert "- [**Relation 2, ohne Namen**](https://www.openstreetmap.org/relation/2) – nur Richtung Süden\n" in text
+    assert "/relation/3) – liegt schon auf dem Radweg, nur die Straße muss heraus\n" in text
+    assert "`bicycle=designated` – schon in einer der Routen\n" in text
+    assert "`bicycle=designated` – schon in der Route, reicht weiter als die Straße\n" in text
+    assert "beide Radrouten um" in instructions.text(road(relations=relations[:2]))
+    assert "[**Eine Radroute**](https://www.openstreetmap.org/relation/2) führt hier" in instructions.text(
+        road(relations=relations[1:2])
+    )
+
+
+def test_sometimes_only_the_road_has_to_go_out():
+    [relation] = road()["relations"]
+    text = instructions.text(road(relations=[relation | {"moved": True}]))
+    assert "Auf dem Radweg liegt die Route schon, nur die Straße ist noch nicht heraus." in text
+    assert "**Auf diesem Radweg liegt sie schon:**" in text and "Nimm die Straße aus der Route." in text
+    assert "hinein" not in text and "umhängst" not in text and "hängst du" not in text
+
+
+def test_a_road_closed_in_one_direction_names_that_tag():
+    [e] = road()["elements"]
+    one = road(elements=[e | {"tags": {"highway": "secondary", "bicycle:forward": "use_sidepath"}}])
+    assert "gesperrt: `bicycle:forward=use_sidepath` heißt" in instructions.text(one)
+
+
+def test_the_images_of_a_cycleway_say_what_they_show():
+    signs = [blue("240"), blue("241"), blue("240")]
+    text = instructions.text(road(images=[seen("1", "cycleway", "240", cycleway=0)], signs=signs))
+    assert "(Hier wurde das blaue Schild „Gemeinsamer Geh- und Radweg“ (240) erkannt. Aufgenommen am **12.09" in text
+    [also] = [line for line in text.splitlines() if "Außerdem hat Mapillary hier erkannt" in line]
+    assert "DE:241" in also and "DE:240" not in also
+    text = instructions.text(road(images=[seen("2", "road")], look_at=[blue("239")], signs=[]))
+    assert "(Blick auf die Straße. Hängt am Radweg daneben ein blaues Schild? Aufgenommen am" in text
+    assert "- 🛑 Mapillary hat hier erkannt: [**239**]" in text
+    nothing = instructions.text(road(images=[], signs=[]))
+    assert "Nur mit Ortskenntnis" in nothing and "Mapillary-Karte öffnen" in nothing
+
+
+def test_the_blue_sign_decides_which_route_comes_first():
+    [way] = road()["cycleways"]
+    tags = {"highway": "path", "bicycle": "designated", "traffic_sign": "DE:240"}
+    signed = road(cycleways=[way | {"elements": [cycleway(tags=tags)]}], signs=[], images=[])
+    detected, unknown = road(signs=[blue()]), road(signs=[], images=[seen("1", "road")])
+    unseen, two = road(signs=[], images=[]), road(signs=[blue()], cycleways=[way, way])
+    order = [tasks.priority(r) for r in (signed, detected, unknown, unseen, two)]
+    assert order == ["high", "high", "medium", "low", "low"]
+    text = instructions.text(signed)
+    assert "Das blaue Schild steht schon in OSM.\n" in text and "Nur mit Ortskenntnis" not in text
+
+
+def test_the_task_of_a_route_beside_its_cycleway():
+    record = road(signs=[blue("240"), blue("237"), blue("240")])
+    task = tasks.feature(record)
+    assert tasks.check([task]) == [] and task["id"] == "way/123@on_road"
+    p = task["properties"]
+    assert (p["signs"], p["cycleways"], p["length_m"], p["cycle_route"]) == ("240,237", "one", 512, "Weserradweg")
+    [way] = record["cycleways"]
+    kinds = [tasks.feature(road(cycleways=ways, signs=[])) for ways in ([way, way], [way | {"towards": 90}])]
+    assert [k["properties"]["cycleways"] for k in kinds] == ["two", "one way"]
+    assert "signs" not in kinds[0]["properties"]
+
+
 def test_each_campaign_has_its_own_hashtag():
     comments = [c.changeset_comment for c in CAMPAIGNS.values()]
     assert all(c.hashtag in c.changeset_comment and "#maproulette" in c.changeset_comment for c in CAMPAIGNS.values())
-    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 3
+    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 4
 
 
 @pytest.mark.parametrize(

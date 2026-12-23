@@ -1,4 +1,4 @@
-# Bring the tasks on the branch "results" to MapRoulette (API v3). Those of the farm tracks come from the
+# Bring the tasks on the branch "results" to MapRoulette (API v3). Those about cycle routes come from the
 # folder cycle_routes/ of the branch this runs on.
 #
 # Needs the repository secret MAPROULETTE_API_KEY: a token for API v3 (mrt_...) from
@@ -14,7 +14,7 @@ on:
     inputs:
       campaign:
         type: choice
-        options: [gaps, oneways, farm_tracks]
+        options: [gaps, oneways, farm_tracks, sidepaths]
       step:
         type: choice
         options: [show, upload, publish]
@@ -44,7 +44,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - name: ${{ inputs.step }} ${{ inputs.campaign }}
         run: |
-          if [ "$CAMPAIGN" = farm_tracks ]; then cp cycle_routes/farm_tracks/tasks_farm_tracks.ndjson data/out/; fi
+          if [ -d "cycle_routes/$CAMPAIGN" ]; then cp "cycle_routes/$CAMPAIGN/tasks_$CAMPAIGN.ndjson" data/out/; fi
           case "$STEP" in
             show) uv run --locked radluecken upload "$CAMPAIGN" ;;
             upload) uv run --locked radluecken upload "$CAMPAIGN" --yes ;;

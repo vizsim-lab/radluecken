@@ -9,7 +9,7 @@
 samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
 signs.jpg shows signs close up: at the ends of the oneway streets, first those with a plate below, then
 those without. There no plate for bicycles should be seen, because "no entry" without one means no task.
-Or the signs at farm tracks, by number.
+Or the signs at farm tracks and at cycleways, by number.
 Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
 says.
 """
@@ -29,6 +29,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 OF_A_SORT = 6
 WITHOUT_SIGN = 16  # these are the doubtful ones
+ON_ROUTES = 160  # signs at farm tracks or cycleways, close up
 CLOSE_UP = (("267", True), ("220", True), ("267", False), ("220", False))  # sign, with a plate
 CLASS = {
     "267": "regulatory--no-entry--",
@@ -69,9 +70,9 @@ def main(findings, folder):
         some = [(r, i) for r, i in found if (i["sign"] or "").startswith(number) and i.get("below") is plate]
         print("plate below" if plate else "nothing below", number, len(some))
         chosen += some
-    chosen += sorted(
-        ((r, i) for r, i in found if i["sign"] and i["where"] in ("entrance", "way")), key=lambda f: f[1]["sign"]
-    )
+    some = [(r, i) for r, i in found if i["sign"] and i["where"] in ("entrance", "way", "cycleway")]
+    some = [some[k] for k in sorted(random.sample(range(len(some)), min(len(some), ON_ROUTES)))]
+    chosen += sorted(some, key=lambda f: f[1]["sign"])
     _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=80)
 
 

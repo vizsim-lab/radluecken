@@ -96,6 +96,48 @@ def track(**changes):
     } | changes
 
 
+def cycleway(number=456, role=None, **changes):
+    tags = {"highway": "path", "bicycle": "designated"}
+    kind = {"type": "way", "id": number, "kind": "on_road", "metres": 510.0, "name": None, "tags": tags}
+    return kind | {"role": role, "longer": False, "on": []} | changes
+
+
+def road(**changes):
+    """Weststraße, 510 m to the north, with a cycleway for both directions beside it."""
+    return {
+        "id": "way/123@on_road",
+        "campaign": "sidepaths",
+        "kinds": ["on_road"],
+        "lon": 8.0,
+        "lat": 52.0023,
+        "geometry": {"type": "LineString", "coordinates": [[8.0, 52.0], [8.0, 52.0046]]},
+        "length": 512,
+        "route": {"start": [8.0, 52.0], "end": [8.0, 52.0046]},
+        "elements": [
+            {
+                "type": "way",
+                "id": 123,
+                "kind": "on_road",
+                "metres": 512.0,
+                "name": "Weststraße",
+                "tags": {"highway": "secondary", "bicycle": "use_sidepath"},
+            }
+        ],
+        "cycleways": [
+            {
+                "towards": None,
+                "elements": [cycleway()],
+                "geometry": {"type": "LineString", "coordinates": [[8.0001, 52.0], [8.0001, 52.0046]]},
+            }
+        ],
+        "goes_on": [],
+        "routes": ["Weserradweg"],
+        "relations": [{"id": 33, "name": "Weserradweg", "towards": None, "moved": False}],
+        "networks": ["ncn"],
+        "as_of": "2026-12-21",
+    } | changes
+
+
 def write_signs(folder, rows):
     """A file of detections: (id, class, last seen, longitude, latitude)."""
     ids, values, seen, lon, lat = zip(*rows)

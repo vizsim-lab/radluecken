@@ -39,10 +39,14 @@ def main(argv=None) -> int:
     p.add_argument("--out", type=Path, default=paths.OUT / "boxes")
     p.set_defaults(run=run)
 
-    p = commands.add_parser("farm-tracks", help="search for cycle routes on farm tracks that are closed to bicycles")
-    p.add_argument("--known", type=Path, help="findings.json of the other campaigns: what they ask about is left out")
-    p.add_argument("--out", type=Path, default=paths.OUT / "farm_tracks.json", help="for tasks --findings")
-    p.set_defaults(run=farm_tracks)
+    for name, what in (
+        ("farm-tracks", "search for cycle routes on farm tracks that are closed to bicycles"),
+        ("sidepaths", "search for cycle routes on roads that are closed because of the cycleway beside them"),
+    ):
+        p = commands.add_parser(name, help=what)
+        p.add_argument("--known", type=Path, help="findings.json of the gaps: what they ask about is left out")
+        p.add_argument("--out", type=Path, default=paths.OUT / f"{name.replace('-', '_')}.json", help="for tasks")
+        p.set_defaults(run=on_routes)
 
     p = commands.add_parser("tasks", help="write the task files from what was found")
     p.add_argument("--boxes", type=Path, default=paths.OUT / "boxes")
@@ -147,21 +151,22 @@ def _bounds(area):
     return min(lon), min(lat), max(lon), max(lat)
 
 
-# --- farm-tracks ------------------------------------------------------------
+# --- farm-tracks and sidepaths ----------------------------------------------
 
 
-def farm_tracks(args):
-    from radluecken import cycle_routes, findings, regions
+def on_routes(args):
+    from radluecken import cycle_routes, findings, regions, sidepaths
 
-    osm, known, work = regions.Osm(paths.OSM), set(), paths.WORK / "farm_tracks"
+    search = {"farm-tracks": cycle_routes.farm_tracks, "sidepaths": sidepaths.search}[args.command]
+    osm, known, work = regions.Osm(paths.OSM), set(), paths.WORK / args.command
     if args.known:
         others = json.loads(args.known.read_text(encoding="utf-8"))["records"]
         known = {e["id"] for r in others if r["campaign"] == "gaps" for e in r["elements"] if e["type"] == "way"}
-    records, dropped = cycle_routes.farm_tracks(osm, work, regions.boundary(paths.BOUNDARY, inside_m=0), known)
+    records, dropped = search(osm, work, regions.boundary(paths.BOUNDARY, inside_m=0), known)
     findings.name_places(records, regions.read_places(osm, work))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"dropped": dropped, "records": records}, ensure_ascii=False), encoding="utf-8")
-    print(f"{args.out}: {len(records)} farm tracks; no record for {dropped}")
+    print(f"{args.out}: {len(records)} {args.command}; no record for {dropped}")
     return 0
 
 
@@ -182,7 +187,8 @@ def tasks_(args):
         print(f"no findings in {args.boxes} (radluecken run)")
         return 1
     of_tracks = [r for r in records if r["campaign"] == "farm_tracks"]
-    others = [r for r in records if r["campaign"] != "farm_tracks"]
+    on_roads = [r for r in records if r["campaign"] == "sidepaths"]
+    others = [r for r in records if r["campaign"] not in ("farm_tracks", "sidepaths")]
     if of_tracks and paths.COVERAGE.exists():
         n = evidence.add_coverage(of_tracks, paths.COVERAGE)
         print(f"Mapillary covers {n} of {len(of_tracks)} farm tracks or a road they begin at")
@@ -191,9 +197,13 @@ def tasks_(args):
         if others:
             n = evidence.add_signs(others, evidence.read_signs(paths.SIGNS, today))
             print(f"traffic signs for bicycles at {n} of {len(others)} findings")
+        if of_tracks or on_roads:
+            signs = evidence.read_signs(paths.SIGNS, today, evidence.ON_ROUTES_WITHIN_YEARS)
         if of_tracks:
-            signs = evidence.read_signs(paths.SIGNS, today, evidence.ON_TRACKS_WITHIN_YEARS)
             print(f"a sign that decides at {evidence.add_signs_to_tracks(of_tracks, signs)} of them")
+        if on_roads:
+            n = evidence.add_signs_to_cycleways(on_roads, signs)
+            print(f"a blue sign at the cycleways beside {n} of {len(on_roads)} roads")
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
         try:

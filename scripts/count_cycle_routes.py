@@ -17,7 +17,6 @@ import argparse
 import gzip
 import json
 import random
-import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from radluecken import classify, evidence, findings, paths, regions, rules
 from radluecken.cycle_routes import KEEP, Routes, Ways, cells_around, closed_kind, group, read_ways, why_closed
 from radluecken.findings import TO_DEGREES, TO_METRES
 from radluecken.regions import _osmium
+from radluecken.sidepaths import blue_sign
 
 ROADS = frozenset(
     "primary primary_link secondary secondary_link tertiary tertiary_link unclassified residential living_street "
@@ -92,11 +92,6 @@ def claimed(tags) -> str:
 
 def compulsory(tags) -> bool:
     return any(tags.get(k) == "use_sidepath" for k in DUTY)
-
-
-def blue_sign(tags) -> bool:
-    """Whether traffic_sign=* has one of the blue signs that make a cycleway compulsory."""
-    return bool(re.search(r"(?<![\d.\-\[])(237|240|241)(-\d+)?(?![\d\]])", tags.get("traffic_sign") or ""))
 
 
 def osmose(tags) -> bool:

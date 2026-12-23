@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from records import gap, street, track, write_signs
+from records import cycleway, gap, road, street, track, write_signs
 
 from radluecken import evidence
 
@@ -68,11 +68,39 @@ def test_the_signs_of_a_farm_track(tmp_path):
     write_signs(tmp_path, rows)
     line = {"type": "LineString", "coordinates": [[9.0, 49.0], [9.01, 49.0]]}
     near, far = track(), track(geometry=line, entrances=[{"lon": 9.0, "lat": 49.0, "into": 90, "from": []}])
-    signs = evidence.read_signs(tmp_path, date(2026, 12, 21), evidence.ON_TRACKS_WITHIN_YEARS)
+    signs = evidence.read_signs(tmp_path, date(2026, 12, 21), evidence.ON_ROUTES_WITHIN_YEARS)
     assert evidence.add_signs_to_tracks([near, far], signs) == 1
     assert [(s["number"], s["id"], s["entrance"]) for s in near["signs"]] == [("1022-10", "3", 0), ("260", "4", None)]
     assert [(s["number"], s["id"], s["entrance"]) for s in near["look_at"]] == [("250", "1", 0)]
     assert far["signs"] == far["look_at"] == []
+
+
+def test_the_signs_of_the_cycleways_beside_a_road(tmp_path):
+    ONLY, ON_FOOT = "regulatory--bicycles-only--g1", "regulatory--pedestrians-only--g1"
+    rows = [
+        (1, SHARED, "2019-05-01", 8.0001, 52.001),
+        (2, ONLY, "2026-05-01", 8.0002, 52.004),  # 7 m from the first one, and newer
+        (3, ONLY, "2026-06-01", 8.0003, 52.002),  # 14 m, that is another way
+        (4, ON_FOOT, "2026-06-01", 8.0001, 52.003),  # beside a blue sign it does not count
+        (5, SHARED, "2015-05-01", 7.9999, 52.001),  # too old
+        (6, ON_FOOT, "2026-06-01", 9.0001, 52.003),
+        (7, FREE, "2026-06-01", 9.0001, 52.003),  # belongs to some side street
+    ]
+    write_signs(tmp_path, rows)
+
+    def at(lon):
+        line = {"type": "LineString", "coordinates": [[lon, 52.0], [lon, 52.0046]]}
+        return {"towards": 0, "elements": [cycleway()], "geometry": line}
+
+    two, on_foot, none = road(cycleways=[at(8.0001), at(7.9999)]), road(cycleways=[at(9.0001)]), road(cycleways=[at(7)])
+    signs = evidence.read_signs(tmp_path, date(2026, 12, 21), evidence.ON_ROUTES_WITHIN_YEARS)
+    assert evidence.add_signs_to_cycleways([two, on_foot, none], signs) == 1
+    assert [(s["number"], s["id"], s["cycleway"], s["metres"]) for s in two["signs"]] == [
+        ("237", "2", 0, 7),
+        ("240", "1", 0, 0),
+    ]
+    assert two["look_at"] == [] and on_foot["signs"] == [] and none["signs"] == none["look_at"] == []
+    assert [(s["number"], s["id"]) for s in on_foot["look_at"]] == [("239", "6")]
 
 
 def test_coverage_of_a_farm_track(tmp_path):

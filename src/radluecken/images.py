@@ -58,6 +58,8 @@ def add_images(records, token: str, workers: int = 8) -> int:
             return _of_oneway(record, of_one, around, mapillary.plate_below)
         if record.get("entrances"):
             return _of_track(record, of_one, around)
+        if record.get("cycleways"):
+            return _of_cycleways(record, of_one, around)
         return _of_gap(record, of_one, around)
 
     with ThreadPoolExecutor(workers) as pool:
@@ -128,6 +130,25 @@ def _of_track(record, of_sign, around) -> list:
     for image in out:
         once.setdefault(image["id"], image)
     return list(once.values())[:SHOWN]
+
+
+def _of_cycleways(record, of_sign, around) -> list:
+    """Of every cycleway beside a road one image of a sign at it. Without any, one that looks at the first."""
+    out = {}
+    for k in range(len(record["cycleways"])):
+        for sign in _signs(record):
+            images = of_sign.get(sign["id"]) or [] if sign["cycleway"] == k else []
+            image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
+            if image:
+                out.setdefault(image["id"], _entry(image, "cycleway", sign["number"]) | {"cycleway": k})
+                break
+    line = shape(record["cycleways"][0]["geometry"])
+    for share in () if out else (0.5, 0.0, 1.0):
+        lon, lat = line.interpolate(share, normalized=True).coords[0]
+        image = best(around(lon, lat), lon, lat, detected=False)
+        if image:
+            return [_entry(image, "road")]
+    return list(out.values())
 
 
 # Below "no entry" and the oneway sign: open to bicycles.

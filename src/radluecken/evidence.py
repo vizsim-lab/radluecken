@@ -57,10 +57,10 @@ OPENS = frozenset({"237", "240", "241", "1022-10", "251", "260"})
 REACH_M = 25.0
 ANSWER_REACH_M = 15.0  # closer, so that it is about this way and not about the next
 ENTRANCE_REACH_M = 17.0  # from where the sign should stand to where it does, but not across the road
-BESIDE_TRACK_M = 8.0  # further in than that a sign has to stand right beside the way
+BESIDE_WAY_M = 8.0  # further in than that a sign has to stand right beside the way, also at a cycleway
 SEEN_WITHIN_YEARS = 3
 ANSWER_WITHIN_YEARS = 6
-ON_TRACKS_WITHIN_YEARS = 10  # there the signs hardly change, and few people come by with a camera
+ON_ROUTES_WITHIN_YEARS = 10  # there the signs hardly change, and few people come by with a camera
 
 
 # --- Traffic signs ----------------------------------------------------------
@@ -183,7 +183,7 @@ def add_signs_to_tracks(records, signs) -> int:
     doors = [(n, k, door) for n, r in enumerate(records) for k, door in enumerate(r["entrances"])]
     places = shapely.points(*transform(*np.array([(door["lon"], door["lat"]) for *_, door in doors]).T))
     ways = [shapely.transform(shape(r["geometry"]), transform, interleaved=False) for r in records]
-    for of, reach, shapes in ((doors, ENTRANCE_REACH_M, places), (None, BESIDE_TRACK_M, np.array(ways))):
+    for of, reach, shapes in ((doors, ENTRANCE_REACH_M, places), (None, BESIDE_WAY_M, np.array(ways))):
         i, j = tree.query(shapes, predicate="dwithin", distance=reach)
         for metres, a, b in sorted(zip(shapely.distance(shapes[i], points[j]).tolist(), i.tolist(), j.tolist())):
             close.append((*(of[a][:2] if of else (a, None)), metres, b))
@@ -208,6 +208,35 @@ def add_signs_to_tracks(records, signs) -> int:
             }
         )
     return sum(bool(r["signs"] or r["look_at"]) for r in records)
+
+
+def add_signs_to_cycleways(records, signs) -> int:
+    """The same for the cycleways beside a road: into "signs" the blue ones that make them compulsory, into
+    "look_at" "pedestrians only", if there is no blue one. The newest first, each with the cycleway it
+    stands at. Returns how many roads have a blue one."""
+    points, lonlat, numbers, seen, ids = signs
+    transform = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform
+    beside = [(n, k, way["geometry"]) for n, r in enumerate(records) for k, way in enumerate(r["cycleways"])]
+    lines = [shapely.transform(shape(geometry), transform, interleaved=False) for *_, geometry in beside]
+    i, j = shapely.STRtree(points).query(lines, predicate="dwithin", distance=BESIDE_WAY_M)
+    found = {}
+    for a, b in zip(i.tolist(), j.tolist()):
+        n, k, _ = beside[a]
+        sign = {
+            "number": str(numbers[b]),
+            "metres": round(float(shapely.distance(lines[a], points[b]))),
+            "last_seen": str(seen[b]),
+            "id": str(ids[b]),
+            "lon": round(float(lonlat[b][0]), 6),
+            "lat": round(float(lonlat[b][1]), 6),
+            "cycleway": k,
+        }
+        found.setdefault(n, []).append(sign)
+    for n, r in enumerate(records):
+        here = sorted(found.get(n, []), key=lambda s: (s["last_seen"], s["id"]), reverse=True)
+        r["signs"] = [s for s in here if s["number"] in CYCLEWAY_SIGNS]
+        r["look_at"] = [s for s in here if s["number"] == "239" and not r["signs"]]
+    return sum(bool(r["signs"]) for r in records)
 
 
 # --- Coverage ---------------------------------------------------------------

@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from radluecken import classify, instructions
+from radluecken import classify, instructions, sidepaths
 
 PRIORITIES = ("high", "medium", "low")
 ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
@@ -23,6 +23,8 @@ def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
     if record["campaign"] == "farm_tracks":
         return _of_farm_track(record)
+    if record["campaign"] == "sidepaths":
+        return _of_sidepath(record)
     if record.get("images") == []:
         return "low"  # only for people who know the place
     if record["campaign"] == "oneways":
@@ -66,6 +68,16 @@ def _of_farm_track(record) -> str:
     """High where the sign lets bicycles in, so the tags are wrong. Else it closes the way, but a plate for
     bicycles may hang below it."""
     return "high" if record.get("signs") or _signed(record) else "medium"
+
+
+def _of_sidepath(record) -> str:
+    """High where the cycleway is known to be compulsory. A cycleway of its own for each direction makes the
+    route double, and not every mapper wants that. So these come last."""
+    if len(record["cycleways"]) > 1:
+        return "low"
+    if record.get("signs") or sidepaths.signed(record):
+        return "high"
+    return "low" if record.get("images") == [] else "medium"
 
 
 def _signed(record) -> bool:
@@ -122,11 +134,14 @@ def feature(record) -> dict:
     if record.get("routes"):
         properties["cycle_route"] = "; ".join(record["routes"])
     if record.get("signs"):
-        properties["signs"] = ",".join(s["number"] for s in record["signs"])
+        properties["signs"] = ",".join(dict.fromkeys(s["number"] for s in record["signs"]))
     if record["campaign"] == "farm_tracks":
         seen = dict.fromkeys(s["number"] for s in record.get("signs", []) + record.get("look_at", []))
         properties |= {"signs": ",".join(seen)} if seen else {}
         properties["covered"] = "pano" if record.get("pano") else "regular" if record.get("covered") else "no"
+    if record["campaign"] == "sidepaths":
+        ways = record["cycleways"]
+        properties["cycleways"] = "two" if len(ways) > 1 else "one way" if ways[0]["towards"] is not None else "one"
     if record.get("images"):
         properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}

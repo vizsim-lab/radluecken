@@ -103,16 +103,25 @@ def read_ways(path: Path, wanted, cells: set | None = None) -> Ways:
     return Ways(refs, tags, edited, offs, nodes, x, y)
 
 
+def read_routes_file(osm: regions.Osm, work: Path) -> Path:
+    """The relations of cycle routes with their ways, and the coordinates on the ways."""
+    work.mkdir(parents=True, exist_ok=True)
+    plain, file = work / "routes-plain.osm.pbf", work / "routes.osm.pbf"
+    regions._osmium("tags-filter", "--overwrite", "-o", plain, osm.file, "r/route=bicycle")
+    regions._osmium("add-locations-to-ways", "--overwrite", "-f", "pbf,locations_on_ways=true", "-o", file, plain)
+    return file
+
+
 class Routes:
     """The signed cycle routes: relations as (ref, tags), and way -> [(index of a relation, role)]."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, wanted=lambda tags: True):
         self.relations, self.on = [], defaultdict(list)
         for o in osmium.FileProcessor(str(path), osmium.osm.RELATION):
             t = {k.k: k.v for k in o.tags}
             if t.get("type") != "route" or t.get("route") != "bicycle":
                 continue
-            if t.get("state") == "proposed" or t.get("proposed") == "yes":
+            if t.get("state") == "proposed" or t.get("proposed") == "yes" or not wanted(t):
                 continue
             for m in o.members:
                 if m.type == "w":
@@ -134,6 +143,14 @@ class Routes:
 
     def networks(self, refs) -> list[str]:
         return sorted({t.get("network", "?") for _, t in self.along(refs)})
+
+
+def relations_of(routes: Routes, refs) -> list[tuple[int, str | None]]:
+    """(relation, name) of the routes on these ways, of those with the same name the first."""
+    named = {}
+    for ref, tags in routes.along(refs):
+        named.setdefault(tags.get("name") or tags.get("ref"), ref)
+    return [(ref, name) for name, ref in named.items()]
 
 
 # --- Where a route is closed ------------------------------------------------
@@ -212,10 +229,7 @@ def farm_tracks(osm: regions.Osm, work: Path, within, known=frozenset()) -> tupl
 
     `within` is a metric area, `known` are ways that another campaign asks about already.
     """
-    work.mkdir(parents=True, exist_ok=True)
-    plain, file = work / "routes-plain.osm.pbf", work / "routes.osm.pbf"
-    regions._osmium("tags-filter", "--overwrite", "-o", plain, osm.file, "r/route=bicycle")
-    regions._osmium("add-locations-to-ways", "--overwrite", "-f", "pbf,locations_on_ways=true", "-o", file, plain)
+    file = read_routes_file(osm, work)
     routes = Routes(file)
     ways = read_ways(file, lambda t, ref: "highway" in t and ref in routes.on)
     true = {k: np.memmap(osm.ids / f"{k}.idx", np.int64, "r") for k in ("way", "relation")}
@@ -308,9 +322,7 @@ def _record(ways: Ways, spot, routes: Routes, at, true, as_of) -> dict:
             {"lon": lon, "lat": lat, "into": round(into), "from": [int(true["way"][ref - 1]) for ref in outside]}
         )
     apart = max(combinations(ends, 2), key=lambda p: math.dist(*p), default=None)
-    relations = {}
-    for ref, tags in routes.along(refs):
-        relations.setdefault(tags.get("name") or tags.get("ref"), int(true["relation"][ref - 1]))
+    relations = relations_of(routes, refs)
     return {
         "id": f"way/{true['way'][refs[0] - 1]}@{classify.ACCESS}",
         "campaign": "farm_tracks",
@@ -331,8 +343,8 @@ def _record(ways: Ways, spot, routes: Routes, at, true, as_of) -> dict:
             }
             for i in spot
         ],
-        "routes": [name for name in relations if name],
-        "relations": [[number, name] for name, number in relations.items()],
+        "routes": [name for _, name in relations if name],
+        "relations": [[int(true["relation"][ref - 1]), name] for ref, name in relations],
         "networks": routes.networks(refs),
         "entrances": doors,
         "as_of": as_of.isoformat(),
