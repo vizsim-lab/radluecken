@@ -178,6 +178,10 @@ class Roads:
         """The same as refs."""
         return {self.routes.relations[r][0] for r, _ in self.on(i)}
 
+    def share(self, way: Beside, ref: int) -> float:
+        """How much of the way beside a road is on a route already."""
+        return sum(metres for i, metres, _ in way.parts if ref in self.relations(i)) / way.length
+
     def chains(self) -> tuple[list[list[tuple[int, bool]]], int]:
         """Roads in a row with the same routes, from end to end: (way, whether that leads along it).
         Where three meet, each of them ends. The number of rings comes second, they have no end."""
@@ -371,7 +375,7 @@ def _record(roads: Roads, chain, length: float, beside: dict[bool, Beside], true
             "tags": {k: tags[k] for k in SHOWN_TAGS if k in tags},
         }
 
-    relations = []
+    relations, on_road = [], set().union(*(roads.relations(i) for i in mine))
     for ref, tags in roads.routes.along(refs):
         taken = {
             along == way
@@ -379,7 +383,6 @@ def _record(roads: Roads, chain, length: float, beside: dict[bool, Beside], true
             if (roles := [role for r, role in roads.on(i) if roads.routes.relations[r][0] == ref])
             for way in _along(roles)
         } & beside.keys()
-        on = [sum(m for i, m, _ in beside[d].parts if ref in roads.relations(i)) / beside[d].length for d in taken]
         if taken:
             relations.append(
                 {
@@ -387,7 +390,7 @@ def _record(roads: Roads, chain, length: float, beside: dict[bool, Beside], true
                     "name": tags.get("name") or tags.get("ref"),
                     # The direction, if this route takes only one of those that others take.
                     "towards": towards[min(taken)] if len(taken) < len(beside) else None,
-                    "moved": min(on) >= ALREADY,
+                    "moved": min(roads.share(beside[there], ref) for there in taken) >= ALREADY,
                 }
             )
     numbers = {r["id"] for r in relations}
@@ -427,6 +430,12 @@ def _record(roads: Roads, chain, length: float, beside: dict[bool, Beside], true
         "goes_on": [towards[not end] for end in (True, False) if roads.goes_on(chain, first=end)],
         "routes": list(dict.fromkeys(r["name"] for r in relations if r["name"])),
         "relations": relations,
+        # Other routes that are on the cycleway already.
+        "others": [
+            {"id": int(true["relation"][ref - 1]), "name": tags.get("name") or tags.get("ref")}
+            for ref, tags in roads.routes.along(int(ways.ref[i]) for way in beside.values() for i in way.used)
+            if ref not in on_road and max(roads.share(way, ref) for way in beside.values()) >= ALREADY
+        ],
         "networks": roads.routes.networks(refs),
         "as_of": as_of.isoformat(),
     }

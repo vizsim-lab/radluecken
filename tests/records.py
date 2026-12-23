@@ -133,6 +133,7 @@ def road(**changes):
         "goes_on": [],
         "routes": ["Weserradweg"],
         "relations": [{"id": 33, "name": "Weserradweg", "towards": None, "moved": False}],
+        "others": [],
         "networks": ["ncn"],
         "as_of": "2026-12-21",
     } | changes

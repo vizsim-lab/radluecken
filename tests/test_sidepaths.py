@@ -171,6 +171,17 @@ def test_only_the_road_has_to_go_out(world):
     assert r["cycleways"][0]["elements"][0]["on"] == [weser]
 
 
+def test_other_routes_on_the_cycleway_are_a_hint(world):
+    street, beside = road(world), cycleway(world, [(10, 0), (10, 400)])
+    crossing = world.way([(0, 200), (10, 200), (100, 200)], highway="residential")
+    route(world, [street])
+    route(world, [beside], name="Radnetz", network="lcn")
+    route(world, [crossing], name="Querweg", network="lcn")
+    r = the_one(world)
+    assert [x["name"] for x in r["others"]] == ["Radnetz"] and r["routes"] == ["Weserradweg"]
+    assert not r["relations"][0]["moved"] and r["cycleways"][0]["elements"][0]["on"] == []
+
+
 def test_a_road_ends_where_its_routes_change(world):
     first, second, third = (road(world, [(0, y), (0, y + 300)]) for y in (0, 300, 600))
     cycleway(world, [(10, 0), (10, 900)])

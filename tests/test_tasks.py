@@ -288,6 +288,13 @@ def test_all_routes_on_the_road_are_named():
     )
 
 
+def test_another_route_on_the_cycleway_is_named():
+    others = [{"id": 5, "name": None}, {"id": 6, "name": "Radnetz"}]
+    text = instructions.text(road(others=others))
+    assert "Die Radroute [**„Radnetz“**](https://www.openstreetmap.org/relation/6) liegt hier schon auf dem" in text
+    assert "Eine andere Radroute liegt hier schon auf dem Radweg." in instructions.text(road(others=others[:1]))
+
+
 def test_sometimes_only_the_road_has_to_go_out():
     [relation] = road()["relations"]
     text = instructions.text(road(relations=[relation | {"moved": True}]))

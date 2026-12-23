@@ -11,6 +11,7 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 | `gaps` | a spot with 50 rides or more where the route breaks today and Valhalla takes a detour, too | `bicycle=*` on a crossing, a shared node, a barrier that is gone |
 | `oneways` | a oneway street with 20 rides or more against the direction, a quarter of all, and no `oneway:bicycle=*` | `oneway:bicycle=no`, if the signs say so |
 | `farm_tracks` | a farm track that a signed cycle route follows and OSM closes to bicycles, where the sign is known ([more](#farm-tracks-on-cycle-routes)) | `motor_vehicle=agricultural` instead of `vehicle=agricultural` |
+| `sidepaths` | a road that a signed cycle route follows and OSM closes to bicycles, because the cycleway beside it is compulsory ([more](#cycle-routes-beside-their-cycleway)) | take the road out of the route and put the cycleway in |
 
 - **MapRoulette challenge for the gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
 - **MapRoulette challenge for the oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
@@ -42,7 +43,18 @@ This campaign works without rides, only with OSM and Mapillary. A way cannot be 
 
 High priority goes to signs that let bicycles in, medium to “no vehicles”, where a plate for bicycles may hang below.
 
-The workflow *Farm tracks on cycle routes* writes the result to `cycle_routes/farm_tracks/`. *Upload to MapRoulette* takes it from there.
+The workflow *Cycle routes* writes the result to `cycle_routes/farm_tracks/`. *Upload to MapRoulette* takes it from there.
+
+## Cycle routes beside their cycleway
+
+`bicycle=use_sidepath` on a road says that the cycleway beside it is compulsory. A signed cycle route cannot run on that road, but many relations still do, mostly because the cycleway was mapped later. This campaign needs only OSM and Mapillary, too.
+
+1. **Search.** Roads in the relations `route=bicycle` that `use_sidepath` closes in every direction the route takes (its roles count). Roads in a row with the same routes are one spot. Left out are pieces of less than 100 m, roundabouts, and relations with a name but no `network=*`: those are races and private tours.
+2. **The cycleway.** For each direction the best way from one end of the road to the other over everything that is open to bicycles within 40 m, on the right-hand side if there is one on both. It has to be a cycleway for 60 % at least and must not be much longer than the road. Without one there is no task.
+3. **What goes into the route.** If both directions share the way, that is a plain swap. Otherwise each direction has ways of its own, and the task names the role of each (`forward`, `backward`).
+4. **Evidence** from [data.vizsim.de](https://data.vizsim.de/): a blue sign (237, 240, 241) that Mapillary detected within 8 m of the cycleway. The task links to the newest image of it.
+
+High priority goes to a cycleway for both directions with a blue sign, from Mapillary or from `traffic_sign=*`. Roads with a cycleway of their own for each direction come last: they make the route double, and not every mapper wants that.
 
 ## Run it on GitHub
 
@@ -116,7 +128,7 @@ The upload stops when it would close more than half of the open tasks. The chall
 | --- | --- |
 | `rules` | which way may a router use, and if not, why |
 | `network`, `rides`, `routing` | OSM and MOVEBIS as arrays, shortest paths (numba) |
-| `gaps`, `oneway`, `cycle_routes` | the three searches |
+| `gaps`, `oneway`, `cycle_routes`, `sidepaths` | the four searches |
 | `classify`, `findings` | question for a mapper or mapped on purpose; records |
 | `verify`, `evidence`, `images` | Valhalla; traffic signs and coverage; Mapillary images |
 | `instructions`, `tasks`, `campaigns` | task texts, GeoJSON for API v3, names of the challenges |

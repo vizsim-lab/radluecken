@@ -442,6 +442,10 @@ def _on_road(record, moved: bool) -> str:
         beside += f" Stimmt das, {'gehören auch die Routen' if many else 'gehört auch die Route'} dorthin."
     if sidepaths.signed(record):
         beside += " Das blaue Schild steht schon in OSM."
+    if record["others"]:
+        other = next((r for r in record["others"] if r["name"]), record["others"][0])
+        name = f"Die Radroute {_relation(other)}" if other["name"] else "Eine andere Radroute"
+        beside += f" {name} liegt hier schon auf dem Radweg."
     out = (
         f"{lead} hier **{metres(record['length'])}** auf {street} in OSM für Fahrräder gesperrt: "
         f"`{tag}=use_sidepath` heißt, dass man den Radweg daneben benutzen muss. {beside}"
