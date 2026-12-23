@@ -146,6 +146,14 @@ def test_the_direction_in_which_a_road_is_drawn_turns_left_and_right(world):
     assert (way["towards"], way["side"], way["metres"]) == (90, "right", 400)
 
 
+def test_two_carriageways_that_meet_are_no_row(world):
+    """At a traffic island: 30 m on either side of it are not 60 m."""
+    there = road(world, [(3, 0), (3, 28), (0, 40)], oneway="yes", **ON_THE_RIGHT)
+    back = road(world, [(0, 40), (-3, 28), (-3, 0)], oneway="yes", **ON_THE_RIGHT)
+    route(world, [there, back])
+    assert find(world) == ([], {})
+
+
 def test_only_the_stretch_without_it(world):
     street = road(world, [(0, 0), (0, 1500)])
     for a, b in ((0, 300), (500, 900), (915, 1200)):  # 15 m are a crossing

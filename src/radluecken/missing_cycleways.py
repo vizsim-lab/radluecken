@@ -8,6 +8,7 @@ which side it is, what lies there instead and whether a cycleway goes on at its 
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ ROUND_M, ON_M = 100.0, 45.0  # so far off the road may a cycleway swing, so clos
 DETOUR, DETOUR_M = 1.4, 60.0  # and so much longer may it be
 JOINS_M = 20.0  # from the end of a stretch to a cycleway that goes on there
 CLEAR = 0.8  # length of the mean direction from which on it is one
+BACK = math.cos(math.radians(120))  # a sharper turn is where the two carriageways of a road part
 
 ROADS = frozenset(
     "primary secondary tertiary unclassified residential living_street trunk trunk_link service road".split()
@@ -281,7 +283,7 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
     true = {k: np.memmap(osm.ids / f"{k}.idx", np.int64, "r") for k in ("way", "relation")}
     beside, around, gaps, dropped = Beside(ways, roads), Roads(ways, routes), [], Counter()
     chains, dropped["ring"] = in_a_row(ways, roads, lambda i: ways.tags[i].get("name") or ways.tags[i].get("ref"))
-    for chain in chains:
+    for chain in itertools.chain.from_iterable(_one_way_on(ways, chain) for chain in chains):
         row = Row.of(ways, beside, chain)
         for gap in _gaps(row, around, dropped):
             longest = ways.lines[next(iter(gap.roads))]
@@ -299,6 +301,18 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
             record["id"] += f"-{seen[record['id']]}"
         records.append(record)
     return records, {why: n for why, n in dropped.items() if n}
+
+
+def _one_way_on(ways: Ways, chain):
+    """A row of roads in pieces that do not turn back on themselves."""
+    lines = [shapely.get_coordinates(ways.lines[i])[:: 1 if along else -1] for i, along in chain]
+    first = 0
+    for k, (before, after) in enumerate(zip(lines, lines[1:]), 1):
+        u, v = before[-1] - before[-2], after[1] - after[0]
+        if u @ v < BACK * np.hypot(*u) * np.hypot(*v):
+            yield chain[first:k]
+            first = k
+    yield chain[first:]
 
 
 def _gaps(row: Row, roads: Roads, dropped: Counter) -> list[Gap]:
