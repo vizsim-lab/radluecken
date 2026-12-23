@@ -25,7 +25,7 @@ The idea is the same everywhere: a script only says **where to look**, and as fe
 
 A count over all 52,578 cycle routes ([`summary.json`](cycle_routes/summary.json)) found more that is no challenge yet, above all 2,070 stretches on footways without `bicycle=*`.
 
-Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/vizsim/mapillary_trafficsigns). Numbers and plots are from the runs of 22 and 23 December 2026 with the OSM data of the day before.
+Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/vizsim/mapillary_trafficsigns). Numbers and plots are from the runs of 22 and 23 December 2026, with the OSM data of 21 December.
 
 ## Run it on GitHub
 

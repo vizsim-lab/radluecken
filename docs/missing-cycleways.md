@@ -2,7 +2,7 @@
 
 **Radrouten in Deutschland: Fehlt hier der Radweg neben der Straße?** · 321 tasks · not on MapRoulette yet · `#missing-cycleway_cycle-routes`
 
-`cycleway:right=separate` on a road says that its cycleway is mapped beside it as a way of its own, and so does `bicycle=use_sidepath`. Along these signed cycle routes nothing is there, or only a path that is not open to bicycles. One of three things is wrong: the cycleway is missing on the map, the tags of the path beside the road, or the tag of the road.
+`cycleway:right=separate` on a road says that its cycleway is mapped beside it as a way of its own, and so does `bicycle=use_sidepath`. Along these signed cycle routes nothing is there, or only a path that is not open to bicycles. So one of three things is the case: the cycleway is missing on the map, the tags of the path beside the road are wrong, or the tag of the road is.
 
 ![Six example sketches: signs at both ends but nothing drawn, cycleways that go on at both ends, a path without bicycle, paths on both sides, a footway closed to bicycles with a blue sign, missing on both sides](images/missing-cycleways-examples.png)
 
