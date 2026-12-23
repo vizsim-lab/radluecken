@@ -4,8 +4,9 @@
 # ///
 """The plots in docs/images: maps, bars and example sketches.
 
-    uv run --script scripts/figures.py <findings.json of the branch "results">
+    uv run --script scripts/figures.py [FOLDER]
 
+FOLDER holds the files of the branch "results", without it that is data/out.
 The numbers come from the findings of the five campaigns, the sketches from docs/images/examples.json. There
 every example has its surroundings with it, in metres from its middle, so no OSM extract is needed.
 The sheets of photos (*-photos.jpg, *-signs.jpg) are cut from those of scripts/contact_sheet.py.
@@ -276,17 +277,21 @@ def examples(name: str, some, legend, credit: str = OSM, across: int = 2) -> Non
 # --- What is drawn -----------------------------------------------------------
 
 
-def main(results: str) -> None:
+def main(results: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    first = json.loads(Path(results).read_text(encoding="utf-8"))
+    first = json.loads((results / "findings.json").read_text(encoding="utf-8"))
     found = {c: [r for r in first["records"] if r["campaign"] == c] for c in ("gaps", "oneways")}
-    dropped = {"gaps": first["dropped"]}
+    dropped, folders = {"gaps": first["dropped"]}, dict.fromkeys(found, results)
     for c in ("farm_tracks", "sidepaths", "missing_cycleways"):
-        some = json.loads((ROOT / "cycle_routes" / c / "findings.json").read_text(encoding="utf-8"))
+        folders[c] = results / "cycle_routes" / c
+        some = json.loads((folders[c] / "findings.json").read_text(encoding="utf-8"))
         found[c], dropped[c] = some["records"], some["dropped"]
+    unsigned = len(found["farm_tracks"])
     # Only what became a task.
-    ids = {c: {t["id"] for t in _tasks(c, Path(results).parent)} for c in found}
+    tasks = {c: _tasks(folder / f"tasks_{c}.ndjson") for c, folder in folders.items()}
+    ids = {c: {t["id"] for t in some} for c, some in tasks.items()}
     found = {c: [r for r in records if r["id"] in ids[c]] for c, records in found.items()}
+    unsigned -= len(found["farm_tracks"])
     total = {c: len(records) for c, records in found.items()}
 
     maps(
@@ -332,7 +337,7 @@ def main(results: str) -> None:
     )
     shares("oneways-shares", [r["share"] for r in found["oneways"]], RIDES)
 
-    lets_in = [r for r in found["farm_tracks"] if r["id"] in _of_priority("farm_tracks", "high")]
+    lets_in = [r for r in found["farm_tracks"] if r["id"] in _of_priority(tasks["farm_tracks"], "high")]
     others = [r for r in found["farm_tracks"] if r not in lets_in]
     maps("farm-tracks-map", [("the sign lets bicycles in", lets_in), ("“no vehicles”", others)], 2)
     out = dropped["farm_tracks"]
@@ -340,12 +345,7 @@ def main(results: str) -> None:
         "farm-tracks-left-out",
         [
             ("Task on MapRoulette", total["farm_tracks"], True),
-            (
-                "No sign known",
-                len(json.loads((ROOT / "cycle_routes/farm_tracks/findings.json").read_text())["records"])
-                - total["farm_tracks"],
-                False,
-            ),
+            ("No sign known", unsigned, False),
             ("OSM knows a sign that closes the way", out["a sign in OSM says so"], False),
             ("The campaign about gaps asks already", out["in another campaign"], False),
         ],
@@ -421,14 +421,13 @@ def main(results: str) -> None:
     )
 
 
-def _tasks(campaign: str, results: Path) -> list[dict]:
-    folder = results if campaign in ("gaps", "oneways") else ROOT / "cycle_routes" / campaign
-    return [json.loads(line) for line in (folder / f"tasks_{campaign}.ndjson").read_text(encoding="utf-8").splitlines()]
+def _tasks(file: Path) -> list[dict]:
+    return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
 
 
-def _of_priority(campaign: str, priority: str) -> set[str]:
-    return {t["id"] for t in _tasks(campaign, Path()) if t["properties"]["mr:priority"] == priority}
+def _of_priority(tasks: list[dict], priority: str) -> set[str]:
+    return {t["id"] for t in tasks if t["properties"]["mr:priority"] == priority}
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data" / "out")

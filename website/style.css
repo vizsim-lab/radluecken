@@ -35,7 +35,7 @@ header { background: var(--blue); color: #fff; padding: 18px var(--side) 18px; d
 header > div { flex: 1 1 24em; }
 h1 { margin: 0 0 4px; font-size: clamp(32px, 4.4vw, 46px); line-height: 1.05; font-weight: 700; }
 header p { margin: 0; max-width: 78ch; }
-#sums { display: flex; gap: 26px; margin: 0; }
+#sums { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0; }
 #sums div { display: flex; flex-direction: column-reverse; flex: none; }
 #sums dd { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 
@@ -58,12 +58,14 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); alig
 #legend span::before { content: ""; display: inline-block; width: 11px; height: 11px; border: 2px solid #fff; border-radius: 50%; margin-inline-end: 7px; vertical-align: -1px; }
 #legend .gap::before { background: #d0021b; }
 #legend .oneway::before { background: #f2b705; }
+#legend .cycleroute::before { background: #7a3fb0; }
 #legend .done::before { background: #2f9e6e; }
 
 #list { overflow: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 #list button { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; min-height: 52px; padding: 7px 16px; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; }
 #list button:hover { background: var(--panel); }
 #list b { font-size: 20px; font-variant-numeric: tabular-nums; }
+#list .length { font-size: 17px; }
 #list small { display: block; color: var(--soft); font-size: 14px; }
 #list button[aria-current="true"] { background: var(--blue); color: #fff; }
 #list button[aria-current="true"] small { color: #fff; }
@@ -83,6 +85,9 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); alig
 #key i { display: inline-block; width: 26px; height: 0; border-top: 4px solid var(--street); vertical-align: 4px; margin-inline-end: 7px; }
 #key .closed { border-top: 3px dashed var(--closed); }
 #key .lead { border-top: 5px solid var(--red); }
+#key .beside { border-top: 4px solid var(--link); }
+#key .supposed { border-top-style: dashed; }
+#key .entrance { width: 18px; height: 18px; border: 3px solid var(--red); border-radius: 50%; vertical-align: -4px; }
 #key .ends { width: 13px; height: 13px; border: 3px solid var(--link); border-radius: 50%; vertical-align: -2px; }
 
 #task { padding: 18px 20px 48px; max-width: 74ch; }
@@ -101,6 +106,7 @@ footer { position: relative; padding: 16px var(--side) 28px; font-size: 14px; co
 footer p { margin: 0 0 6px; max-width: 110ch; }
 
 @media (max-width: 820px) {
+  #sums { column-gap: 18px; }
   #filters .search { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 4px; }
   #query { width: 100%; }
   #toggle { display: block; }

@@ -12,7 +12,8 @@
 # With "only_tasks" nothing is searched: the findings on the branch "results" get new texts and the
 # newest images, in about five minutes.
 #
-# The OSM file is several GB, too much for artifacts, so it travels through the cache.
+# The OSM file is several GB, too much for artifacts, so it travels through the cache. The workflow "Cycle
+# routes" takes it from there, too: run it after this one.
 # Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
 name: Search Germany
 
@@ -149,14 +150,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/results"
           cp data/out/findings.json data/out/tasks_*.ndjson "$RUNNER_TEMP/results/"
-          cp resources/results-README.md "$RUNNER_TEMP/results/README.md"
           cp data/out/samples.jpg data/out/signs.jpg "$RUNNER_TEMP/results/" || true
-          cd "$RUNNER_TEMP/results"
-          git init -q -b results
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .
-          git commit -q -m "Tasks of $(date +%F), run $GITHUB_RUN_ID"
-          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" results
+          scripts/put_results.sh "$RUNNER_TEMP/results" "Tasks of $(date +%F), run $GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -134,12 +134,20 @@ def test_the_sketch_shows_the_ways_around_a_track(village):
     records, _ = find(village)
     cycle_routes.add_surroundings(records, regions.Osm(village.folder / "osm"), village.folder / "work")
     around = records[0]["around"]
-    assert around["half"] == pytest.approx(340, abs=2)  # from the sign to the other end, and 50 m more
+    assert around["half"] == pytest.approx(200, abs=2)  # half of the track and 50 m more, so all of it is there
+    assert around["middle"] == pytest.approx([140, 0], abs=20)
     way, west, east = sorted(around["ways"], key=lambda way: (way[0], way[2]))
     assert way[:2] == [0, 0] and west[:2] == east[:2] == [1, 1]  # a path that is closed, two open streets
     # In metres from the sign. This far east the grid leans by 3 degrees.
     assert way[2:] == pytest.approx([-10, 0, 290, 0], abs=20)
     assert west[2::2] == pytest.approx([-10] * 3, abs=20) and east[2::2] == pytest.approx([390] * 3, abs=20)
+
+
+def test_a_track_too_long_for_the_sketch_is_shown_where_it_begins(village):
+    route(village, [track(village, [(0, 0), (3000, 0)])])
+    records, _ = find(village)
+    cycle_routes.add_surroundings(records, regions.Osm(village.folder / "osm"), village.folder / "work")
+    assert (records[0]["around"]["middle"], records[0]["around"]["half"]) == ([0, 0], 400)
 
 
 TRACKS = {-500: {"traffic_sign": "DE:260,1026-36"}, 0: {}, 500: {}}

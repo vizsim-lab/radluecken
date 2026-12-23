@@ -31,8 +31,8 @@ KEEP = frozenset(k for k in rules.KEYS if not k.startswith("_")) | frozenset(
 STREETS = frozenset("trunk primary secondary tertiary unclassified residential living_street".split())
 SIGN_M = 10.0  # behind the node where one turns in: about there the sign stands
 NETWORKS = ("icn", "ncn", "rcn", "lcn")  # the long routes are named first
-# The sketch on the website: half its height at most, and how much wider it is than high.
-SKETCH_M, OF_TRACKS_M, WIDE = 200.0, 400.0, 1.6
+# The sketch on the website: half its height at most, and how much wider it is than high on a large screen.
+SKETCH_M, OF_TRACKS_M, WIDE = 200.0, 400.0, 2.4
 
 # --- Reading ----------------------------------------------------------------
 
@@ -122,16 +122,17 @@ def add_surroundings(records, osm: regions.Osm, work: Path) -> None:
     """The ways around every spot, for its sketch on the website."""
     if not records:
         return
-    most = [OF_TRACKS_M if r["campaign"] == "farm_tracks" else SKETCH_M for r in records]
-    ways = ways_around(osm, work, [findings.window(r, m, WIDE)[1] for r, m in zip(records, most)], 0)
+    most = {"farm_tracks": OF_TRACKS_M}
+    shown = [findings.window(r, most.get(r["campaign"], SKETCH_M), WIDE, whole=True) for r in records]
+    ways = ways_around(osm, work, [area for _, _, area in shown], 0)
     tree = shapely.STRtree(ways.lines)
 
-    def near(box):
-        for i in tree.query(box, predicate="intersects").tolist():
+    def near(area):
+        for i in tree.query(area, predicate="intersects").tolist():
             yield ways.lines[i], ways.tags[i], rules.OPEN in verdict(ways.tags[i])
 
-    for record, most_m in zip(records, most):
-        record["around"] = findings.surroundings(record, near, most_m, WIDE)
+    for record, window in zip(records, shown):
+        record["around"] = findings.surroundings(record, near, window)
 
 
 def read_routes_file(osm: regions.Osm, work: Path) -> Path:

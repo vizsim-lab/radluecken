@@ -12,6 +12,11 @@ const KINDS = {
   closure: "alte Sperrung",
   missing_way: "Weg fehlt",
   oneway: "Einbahnstraße",
+  farm_track: "gesperrter Feldweg",
+  on_road: "Radweg daneben",
+  no_cycleway: "Radweg nicht eingetragen",
+  path_without_bicycle: "Weg daneben ohne bicycle",
+  footway_closed_to_bicycles: "Gehweg daneben gesperrt",
 };
 const PRIORITIES = ["hoch", "mittel", "niedrig"];
 const STATES = {
@@ -21,9 +26,17 @@ const STATES = {
   not_an_issue: "kein Fehler",
   cant_complete: "zu schwierig",
 };
-const CAMPAIGNS = ["Lücken", "Einbahnstraßen"];
+// In the order of website.SHOWN: a spot names its campaign by the place here. `lead` and `beside` are for
+// the sketch: what the red line is, and the blue one. Those about cycle routes share a colour on the map.
+const CAMPAIGNS = [
+  { id: "gaps", name: "Lücken", dot: "gap" },
+  { id: "oneways", name: "Einbahnstraßen", dot: "oneway" },
+  { id: "farm_tracks", name: "Feldwege", dot: "cycleroute", lead: "Radroute auf gesperrtem Weg" },
+  { id: "sidepaths", name: "Route neben dem Radweg", dot: "cycleroute", lead: "hier liegt die Radroute", beside: "Radweg daneben" },
+  { id: "missing_cycleways", name: "Radweg fehlt", dot: "cycleroute", lead: "Straße mit der Radroute", beside: "hier müsste der Radweg liegen" },
+];
 const MAPROULETTE = "https://maproulette.org/challenge/";
-const DOTS = { gap: "#d0021b", oneway: "#f2b705", done: "#2f9e6e" };
+const DOTS = { gap: "#d0021b", oneway: "#f2b705", cycleroute: "#7a3fb0", done: "#2f9e6e" };
 
 // Name, longitude, latitude, and 1 for the ones shown on small maps too.
 const CITIES = [
@@ -43,6 +56,9 @@ const $ = (id) => document.getElementById(id);
 const number = (n) => n.toLocaleString("de");
 const day = (iso) => iso.split("-").reverse().join(".");
 const isDone = (spot) => spot.state !== "open";
+const dot = (spot) => (isDone(spot) ? "done" : CAMPAIGNS[spot.campaign].dot);
+const onRoute = (spot) => spot.route || CAMPAIGNS[spot.campaign].dot === "cycleroute";
+const distance = (m) => (m < 995 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${number(Math.round(m / 100) / 10)} km`);
 const label = (spot) => (spot.place || "ohne Ortsnamen") + (spot.name ? ` · ${spot.name}` : "");
 
 function element(tag, text, properties = {}) {
@@ -113,7 +129,7 @@ function paint() {
     if (x < -9 || y < -9 || x > width + 9 || y > height + 9) continue;
     pen.beginPath();
     pen.arc(x, y, radius, 0, 7);
-    pen.fillStyle = isDone(spot) ? DOTS.done : spot.campaign ? DOTS.oneway : DOTS.gap;
+    pen.fillStyle = DOTS[dot(spot)];
     pen.fill();
   }
   pen.globalAlpha = 1;
@@ -233,7 +249,9 @@ function fillList() {
     text.append(element("small", KINDS[spot.kind] + (spot.route ? ` · ${spot.route}` : "")));
     const row = element("button");
     row.append(
-      element("b", spot.rides, { title: "Radfahrten" }),
+      spot.rides
+        ? element("b", spot.rides, { title: "Radfahrten" })
+        : element("b", distance(spot.length), { title: "Länge", className: "length" }),
       text,
       element("span", isDone(spot) ? STATES[spot.state] : PRIORITIES[spot.priority]),
     );
@@ -270,13 +288,14 @@ function filter() {
       (!kind || s.kind === kind) &&
       (priority === "" || s.priority === Number(priority)) &&
       (!state || (state === "done") === isDone(s)) &&
-      (!$("route").checked || s.route) &&
+      (!$("route").checked || onRoute(s)) &&
       (!$("image").checked || s.image) &&
       (!words || `${label(s)} ${s.route || ""} ${s.id}`.toLowerCase().includes(words)),
   );
   rowsShown = 60;
   $("hits").textContent = shown.length === 1 ? "1 Stelle" : `${number(shown.length)} Stellen`;
-  $("legend").querySelector(".done").hidden = !shown.some(isDone);
+  const dots = new Set(shown.map(dot));
+  for (const entry of $("legend").children) entry.hidden = !dots.has(entry.className);
   fillList();
   draw();
   if (shown.length && !shown.includes(current)) open(shown[0]);
@@ -412,9 +431,9 @@ function sketch() {
   ink.lineCap = ink.lineJoin = "round";
 
   // Metres from the spot, east and north, to pixels.
-  const { half, ways } = spot.detail.around;
+  const { middle = [0, 0], half, ways } = spot.detail.around;
   const scale = Math.min(w, h) / 2 / half;
-  const at = (x, y) => [w / 2 + x * scale, h / 2 - y * scale];
+  const at = (x, y) => [w / 2 + (x - middle[0]) * scale, h / 2 - (y - middle[1]) * scale];
   const east = Math.cos((spot.lat * Math.PI) / 180) * 111320;
   const metres = ([lon, lat]) => [(lon - spot.lon) * east, (lat - spot.lat) * 111320];
   const line = (points) => {
@@ -436,25 +455,35 @@ function sketch() {
   ink.setLineDash([]);
 
   // What the task is about.
-  const { type, coordinates } = spot.detail.geometry;
-  const lines = type === "Point" ? [] : (type === "LineString" ? [coordinates] : coordinates).map((l) => l.map(metres));
+  const { geometry, route, entrances, beside } = spot.detail;
+  const linesOf = ({ type, coordinates }) =>
+    type === "Point" ? [] : (type === "LineString" ? [coordinates] : coordinates).map((l) => l.map(metres));
+  const lines = linesOf(geometry);
   ink.strokeStyle = ink.fillStyle = colour("--red");
   ink.lineWidth = 6;
   lines.forEach(line);
   if (spot.kind === "oneway") {
     for (const l of lines) arrow(at, l[Math.floor((l.length - 1) / 2)], l[Math.floor((l.length - 1) / 2) + 1]);
-  } else {
+  } else if (!beside) {
     ink.lineWidth = 3;
-    ink.beginPath();
-    ink.arc(w / 2, h / 2, type === "Point" ? 9 : 15, 0, 7);
-    type === "Point" ? ink.fill() : ink.stroke();
+    for (const place of entrances || [[spot.lon, spot.lat]]) {
+      ink.beginPath();
+      ink.arc(...at(...metres(place)), geometry.type === "Point" ? 9 : 15, 0, 7);
+      geometry.type === "Point" ? ink.fill() : ink.stroke();
+    }
   }
+
+  // The cycleway that is there, or the one that should be.
+  ink.strokeStyle = colour("--link");
+  ink.lineWidth = 4;
+  if (spot.kind !== "on_road") ink.setLineDash([9, 8]);
+  for (const way of beside || []) linesOf(way).forEach(line);
+  ink.setLineDash([]);
 
   // Between these two points the router was asked.
   ink.lineWidth = 3;
   ink.fillStyle = colour("--bg");
-  ink.strokeStyle = colour("--link");
-  for (const end of [spot.detail.route.start, spot.detail.route.end]) {
+  for (const end of route ? [route.start, route.end] : []) {
     const [x, y] = at(...metres(end));
     if (x < 0 || y < 0 || x > w || y > h) continue;
     ink.beginPath();
@@ -473,6 +502,15 @@ function sketch() {
   ink.font = "500 14px Barlow, sans-serif";
   ink.fillText(`${bar} m`, 16, h - 23);
   $("scale").textContent = `Breite des Ausschnitts: ${Math.round(w / scale / 10) * 10} m`;
+
+  const campaign = CAMPAIGNS[spot.campaign];
+  $("lead").textContent = campaign.lead || "darum geht es";
+  $("beside").textContent = campaign.beside || "";
+  const key = $("key");
+  key.querySelector(".beside").className = `beside${spot.kind === "on_road" ? "" : " supposed"}`;
+  for (const [name, used] of Object.entries({ beside, ends: route, entrance: entrances })) {
+    key.querySelector(`.${name}`).parentElement.hidden = !used;
+  }
 }
 
 function arrow(at, from, to) {
@@ -509,19 +547,22 @@ try {
   about = all;
   $("osm").textContent = day(all.osm);
 
+  // Only what is public has a challenge here.
   const count = (test) => number(spots.filter(test).length);
+  const here = CAMPAIGNS.map((campaign, c) => ({ ...campaign, c, challenge: all.challenges[c] })).filter((c) => c.challenge);
   for (const [name, value] of [
-    ...CAMPAIGNS.map((name, c) => [name, count((s) => s.campaign === c)]),
+    ...here.map(({ name, c }) => [name, count((s) => s.campaign === c)]),
     ...(all.asked ? [["erledigt", count(isDone)]] : []),
   ]) {
     const pair = element("div");
     pair.append(element("dt", name), element("dd", value));
     $("sums").append(pair);
   }
-  all.challenges.forEach((id, c) => {
-    if (!id) return;
-    if ($("challenges").childNodes.length) $("challenges").append(" und ");
-    $("challenges").append(element("a", CAMPAIGNS[c], { href: MAPROULETTE + id, target: "_blank", rel: "noopener" }));
+  here.forEach(({ id, name, c, challenge }, i) => {
+    $("campaign").append(element("option", name, { value: c }));
+    if (i) $("challenges").append(i < here.length - 1 ? ", " : " und ");
+    $("challenges").append(element("a", name, { href: MAPROULETTE + challenge, target: "_blank", rel: "noopener" }));
+    for (const about of document.querySelectorAll(`[data-about~="${id}"]`)) about.hidden = false;
   });
   const kinds = Object.keys(KINDS).map((kind) => [kind, spots.filter((s) => s.kind === kind).length]);
   for (const [kind, n] of kinds.sort((a, b) => b[1] - a[1])) {

@@ -5,16 +5,18 @@ import subprocess
 from datetime import date
 
 import pytest
-from records import gap, street
+from records import gap, road, street, stretch, track
 
 from radluecken import cli, paths, website
 from radluecken.campaigns import CAMPAIGNS
 
 AROUND = {"around": {"half": 110, "ways": [[1, 1, 0, 0, 10, 10]]}}
 RECORDS = [gap(**AROUND, place="Wedding, Berlin"), street(**AROUND)]
+SEEN = {"look_at": [{"number": "250", "metres": 6, "last_seen": "2025-02-23", "entrance": 0}]}
+ON_ROUTES = [track(**AROUND, **SEEN), road(**AROUND), stretch(**AROUND)]
 STATES = {
-    "way/1229552100@untagged": {"task": 7, "state": "not_an_issue"},
-    "way/4381562@oneway": {"task": 8, "state": "open"},
+    "gaps": {"way/1229552100@untagged": {"task": 7, "state": "not_an_issue"}},
+    "oneways": {"way/4381562@oneway": {"task": 8, "state": "open"}},
 }
 
 
@@ -26,7 +28,7 @@ def test_every_spot_links_to_its_task(tmp_path):
     website.build(RECORDS, tmp_path / "site", STATES, date(2026, 12, 22))
     data = read(tmp_path / "site" / "spots.json")
     assert (data["osm"], data["asked"]) == ("2026-12-19", "2026-12-22")
-    assert data["challenges"] == [CAMPAIGNS["gaps"].challenge, CAMPAIGNS["oneways"].challenge]
+    assert data["challenges"] == [CAMPAIGNS["gaps"].challenge, CAMPAIGNS["oneways"].challenge, None, None, None]
     by_id = {s["id"]: s for s in data["spots"]}
     first, second = by_id["way/1229552100@untagged"], by_id["way/4381562@oneway"]
     assert (first["task"], first["state"], first["campaign"], first["place"]) == (
@@ -43,10 +45,44 @@ def test_every_spot_links_to_its_task(tmp_path):
 
 
 def test_a_spot_that_is_not_on_maproulette_is_left_out(tmp_path):
-    spots = website.build(RECORDS, tmp_path / "site", {"way/4381562@oneway": {"task": 8, "state": "open"}}, None)
+    states = {"gaps": {}, "oneways": STATES["oneways"]}
+    spots = website.build(RECORDS + ON_ROUTES, tmp_path / "site", states, None)
     assert [s["id"] for s in spots] == ["way/4381562@oneway"]
     with pytest.raises(ValueError, match="no spots"):
         website.build(RECORDS, tmp_path / "site", {}, None)
+
+
+def test_what_the_page_needs_of_a_spot_on_a_cycle_route(tmp_path):
+    spots = website.build([*RECORDS, *ON_ROUTES, track(id="way/1@access", **AROUND)], tmp_path / "site")
+    assert len(spots) == 5  # without the track where no sign is known: that is no task either
+    by_kind = {s["kind"]: s for s in spots}
+    assert by_kind["untagged"]["rides"] and by_kind["farm_track"]["rides"] is None
+    assert (by_kind["farm_track"]["length"], by_kind["farm_track"]["route"]) == (515, "Rheinradweg")
+    assert [by_kind[k]["campaign"] for k in ("farm_track", "on_road", "no_cycleway")] == [2, 3, 4]
+    details = {d["id"]: d for f in (tmp_path / "site" / "spots").iterdir() for d in read(f)}
+    doors, beside, missing = (details[r["id"]] for r in ON_ROUTES)
+    assert doors["entrances"] == [[8.342, 48.9903], [8.3366, 48.9889]]
+    assert [len(d["beside"]) for d in (beside, missing)] == [1, 1]
+    # Only of a gap or a oneway street the page says that a router was asked between two points.
+    assert sum("route" in d for d in details.values()) == 2
+
+
+def test_only_public_challenges_are_on_the_page(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(paths, "OUT", tmp_path)
+    monkeypatch.setattr(paths, "ROUTES", tmp_path / "cycle_routes")
+    files = {"findings.json": RECORDS} | {f"cycle_routes/{r['campaign']}/findings.json": [r] for r in ON_ROUTES}
+    for name, records in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(json.dumps({"records": records}), encoding="utf-8")
+    tasks = {CAMPAIGNS[r["campaign"]].challenge: {r["id"]: {"task": 9, "state": "open"}} for r in RECORDS + ON_ROUTES}
+    hidden = CAMPAIGNS["sidepaths"].challenge
+    monkeypatch.setattr(website, "ask_maproulette", lambda challenge: None if challenge == hidden else tasks[challenge])
+    assert cli.main(["website", "--out", str(tmp_path / "site")]) == 0
+    said = capsys.readouterr().out
+    assert "sidepaths: no public challenge" in said and "4 of 5 spots" in said
+    data = read(tmp_path / "site" / "spots.json")
+    assert {s["campaign"] for s in data["spots"]} == {0, 1, 2, 4}
+    assert [bool(c) for c in data["challenges"]] == [True, True, True, False, True]
 
 
 def test_an_answered_question_is_no_spot(tmp_path):
@@ -67,16 +103,23 @@ def test_the_command_works_offline(tmp_path, capsys):
 def test_all_pages_of_tasks_are_asked_for(monkeypatch):
     tasks = [{"id": 100 + n, "name": f"way/{n}@untagged", "status": n} for n in range(5)]
 
+    challenge = {"id": 57, "enabled": True, "deleted": False}
+
     def get(session, url, params, timeout):
-        start = params["page"] * params["limit"]
-        body = tasks[start : start + params["limit"]]
-        assert url.endswith("/challenge/57/tasks")
+        if url.endswith("/challenge/57"):
+            body = challenge
+        else:
+            assert url.endswith("/challenge/57/tasks")
+            start = params["page"] * params["limit"]
+            body = tasks[start : start + params["limit"]]
         return type("Response", (), {"raise_for_status": lambda _: None, "json": lambda _: body})()
 
     monkeypatch.setattr(website.requests.Session, "get", get)
     found = website.ask_maproulette(57, per_page=2)
     assert [found[f"way/{n}@untagged"]["state"] for n in range(5)] == ["open", "fixed", "not_an_issue", "open", "open"]
     assert found["way/3@untagged"]["task"] == 103
+    challenge["enabled"] = False
+    assert website.ask_maproulette(57) is None  # only people with the link see it
 
 
 def test_the_page_asks_nobody_else():
@@ -90,12 +133,16 @@ def test_the_page_asks_nobody_else():
     assert not re.search(r"fetch\(\s*[\"'`]https?:", script)
 
 
-def test_page_and_builder_know_the_same_states_and_kinds():
+def test_page_and_builder_know_the_same_states_kinds_and_campaigns():
     script = (paths.WEBSITE / "app.js").read_text(encoding="utf-8")
-    from radluecken import instructions
+    from radluecken import instructions, missing_cycleways, sidepaths
 
-    for word in [*website.SETTLED.values(), *instructions.TITLE]:
+    on_routes = "farm_track", sidepaths.KIND, *(getattr(missing_cycleways, k) for k in ("NOTHING", "PATH", "CLOSED"))
+    for word in [*website.SETTLED.values(), *instructions.TITLE, *on_routes]:
         assert re.search(rf"^  {word}: ", script, re.M), word
+    assert tuple(re.findall(r'^  \{ id: "(\w+)"', script, re.M)) == website.SHOWN
+    page = (paths.WEBSITE / "index.html").read_text(encoding="utf-8")
+    assert {c for names in re.findall(r'data-about="([^"]+)"', page) for c in names.split()} <= set(website.SHOWN)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

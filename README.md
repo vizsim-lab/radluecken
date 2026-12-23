@@ -3,7 +3,7 @@
 Finds places in Germany where OpenStreetMap does not fit how people ride their bicycles, and turns them into **MapRoulette tasks**. The aim: better signed cycle routes, and routers that no longer go round.
 
 - **[All challenges on MapRoulette](https://maproulette.org/project/66827)**
-- **[Map with every gap and oneway street](https://vizsim-lab.github.io/radluecken/)**, and whether it is settled
+- **[Map with every spot of the public challenges](https://vizsim-lab.github.io/radluecken/)**, and whether it is settled
 
 ![Five maps of Germany with a dot for every task: 525 gaps, 766 oneway streets, 142 closed farm tracks, 681 routes beside their cycleway, 321 missing cycleways](docs/images/overview.png)
 
@@ -23,17 +23,16 @@ The first two start from rides: STADTRADELN (project MOVEBIS, TU Dresden), count
 
 The idea is the same everywhere: a script only says **where to look**, and as few tasks as possible lead to nothing. What is mapped on purpose gives no task. A mapper decides with an image or from knowing the place. “Not an Issue” is a good answer, and the task keeps it in later rounds.
 
-A count over all 52,578 cycle routes ([`summary.json`](cycle_routes/summary.json)) found more that is no challenge yet, above all 2,070 stretches on footways without `bicycle=*`.
+A count over all 52,578 cycle routes ([`summary.json`](../../blob/results/cycle_routes/summary.json)) found more that is no challenge yet, above all 2,070 stretches on footways without `bicycle=*`.
 
 Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/vizsim/mapillary_trafficsigns). Numbers and plots are from the runs of 22 and 23 December 2026, with the OSM data of 21 December.
 
 ## Run it on GitHub
 
-1. **Search:** Actions → *Search Germany* → Run workflow (about 90 minutes of runner time). After about half an hour the task files of the first two campaigns on the branch [`results`](../../tree/results) are new. The workflow *Cycle routes* writes those of the other three to [`cycle_routes/`](cycle_routes), in about six minutes.
+1. **Search:** Actions → *Search Germany* → Run workflow (about 90 minutes of runner time). After about half an hour the task files of the first two campaigns on the branch [`results`](../../tree/results) are new. Then *Cycle routes* does the same for the other three, in about six minutes. It uses the OSM data that the first one has prepared.
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work), with the scopes `challenges:read` and `challenges:write`, and store it as the repository secret `MAPROULETTE_API_KEY`.
 3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
-
-4. **Website:** Actions → *Website* puts the findings on a map, each with a link to its task and whether it is settled. Runs every morning and after an upload. Needs Settings → Pages → Source: GitHub Actions.
+4. **Website:** Actions → *Website* puts the findings on a map, each with a link to its task and whether it is settled. A challenge is on it as soon as it is public. Runs every morning and after an upload. Needs Settings → Pages → Source: GitHub Actions.
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to images instead of the Mapillary map: the newest one on which a sign close by was detected that decides the question, else one that looks at the spot. `samples.jpg` and `signs.jpg` beside the task files show some of the choice, to judge it by eye. Spots without an image are marked as “only with local knowledge” and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 
@@ -54,9 +53,9 @@ uv run radluecken website           # data/website, for any web server
 
 # The three campaigns about cycle routes, here farm-tracks, else sidepaths or missing-cycleways:
 uv run radluecken farm-tracks --known data/out/findings.json
-uv run radluecken tasks --findings data/out/farm_tracks.json --out cycle_routes/farm_tracks
+uv run radluecken tasks --findings data/out/farm_tracks.json --out data/out/cycle_routes/farm_tracks
 
-uv run --script scripts/figures.py data/out/findings.json  # the plots in docs/images
+uv run --script scripts/figures.py  # the plots in docs/images, from all five campaigns in data/out
 ```
 
 The tokens come from the environment or from a git-ignored `config.json`, with the names used in mapillary_trafficsigns: `API_KEY_MAPROULETTE`, `ACCESS_TOKEN`.
@@ -71,7 +70,7 @@ Run the search and the upload again. MapRoulette matches tasks by id, which name
 - an open task whose spot is gone is closed
 - a new spot becomes a new task
 
-The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata. Its number in `campaigns.py` is only for the links on the website.
+The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata. Its number in `campaigns.py` is only for the website.
 
 ## Licences
 

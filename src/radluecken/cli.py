@@ -70,7 +70,7 @@ def main(argv=None) -> int:
         p.set_defaults(run=upload if name == "upload" else publish)
 
     p = commands.add_parser("website", help="build the website from the findings and the tasks on MapRoulette")
-    p.add_argument("--findings", type=Path, default=paths.OUT / "findings.json")
+    p.add_argument("--findings", type=Path, nargs="+", help="other files than those of all campaigns in data/out")
     p.add_argument("--out", type=Path, default=paths.DATA / "website")
     p.add_argument("--offline", action="store_true", help="do not ask MapRoulette, so no spot links to its task")
     p.set_defaults(run=website_)
@@ -269,7 +269,8 @@ def upload(args):
     from radluecken import maproulette, tasks
 
     settings = CAMPAIGNS[args.campaign]
-    features = tasks.read(args.file or paths.OUT / f"tasks_{args.campaign}.ndjson")
+    folder = paths.ROUTES / args.campaign
+    features = tasks.read(args.file or (folder if folder.is_dir() else paths.OUT) / f"tasks_{args.campaign}.ndjson")
     errors = tasks.check(features)
     if errors or not features:
         print("\n".join(errors[:20]) or "no tasks in the file")
@@ -330,12 +331,17 @@ def website_(args):
 
     from radluecken import website
 
-    records = json.loads(args.findings.read_text(encoding="utf-8"))["records"]
+    files = args.findings or [paths.OUT / "findings.json", *sorted(paths.ROUTES.glob("*/findings.json"))]
+    records = [r for file in files for r in json.loads(file.read_text(encoding="utf-8"))["records"]]
     states = None
     if not args.offline:
         states = {}
-        for campaign in website.SHOWN:
-            states |= website.ask_maproulette(CAMPAIGNS[campaign].challenge)
+        for campaign, settings in CAMPAIGNS.items():
+            found = website.ask_maproulette(settings.challenge) if settings.challenge else None
+            if found is None:
+                print(f"{campaign}: no public challenge, so not on the page")
+            else:
+                states[campaign] = found
     spots = website.build(records, args.out, states, None if args.offline else datetime.now(UTC).date())
     settled = sum(s["state"] != "open" for s in spots)
     print(f"{args.out}: {len(spots)} of {len(records)} spots, {settled} of them settled")

@@ -1,6 +1,6 @@
 """How many spots there are where a signed cycle route and the tags of the ways do not fit together.
 
-    uv run python scripts/count_cycle_routes.py --osm data/osm --out cycle_routes
+    uv run python scripts/count_cycle_routes.py
 
 Three questions, answered with osmium from the prepared extract (regions.prepare), without rides:
 
@@ -196,7 +196,7 @@ def main(argv=None) -> None:
     parser.add_argument("--signs", type=Path, default=paths.SIGNS)
     parser.add_argument("--known", type=Path, help="findings.json of the running campaigns")
     parser.add_argument("--work", type=Path, default=paths.WORK / "cycle_routes")
-    parser.add_argument("--out", type=Path, default=paths.ROOT / "cycle_routes")
+    parser.add_argument("--out", type=Path, default=paths.ROUTES)
     parser.add_argument("--samples", type=int, default=24, help="per kind of question, to look at")
     args = parser.parse_args(argv)
 

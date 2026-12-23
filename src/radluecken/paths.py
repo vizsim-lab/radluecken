@@ -18,7 +18,8 @@ OSM = DATA / "osm"  # the same, prepared for the search (regions.prepare)
 SIGNS = DATA / "mapillary_trafficsigns"  # as on data.vizsim.de
 COVERAGE = DATA / "mapillary_coverage.csv"  # from there, too
 WORK = DATA / "work"  # extracts and Valhalla tiles while a run lasts
-OUT = DATA / "out"  # findings.json and tasks_<campaign>.ndjson
+OUT = DATA / "out"  # findings.json and tasks_<campaign>.ndjson, as on the branch "results"
+ROUTES = OUT / "cycle_routes"  # the same for each campaign about cycle routes, in a folder of its own
 
 # Credentials, git-ignored (credentials.py).
 CONFIG = ROOT / "config.json"

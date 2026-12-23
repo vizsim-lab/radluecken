@@ -4,36 +4,63 @@
 #   sidepaths           the route is on a road that is closed because of the cycleway beside it
 #   missing-cycleways   the road says that its cycleway is mapped beside it, but there is none
 #
-# Only on the branch "cycle-routes", started by a push to it. It uses the OSM data that an earlier run of
-# "Search Germany" prepared and the newest files of data.vizsim.de: which ways Mapillary covers and which
-# traffic signs it has detected. The results go to the folder cycle_routes/ of this branch.
-# Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette", run on this branch.
+# By hand: Actions > Cycle routes > Run workflow. Takes about six minutes.
+#
+# It uses the OSM data that a run of "Search Germany" prepared, as long as the cache has them (about a week),
+# and leaves out what the gaps on the branch "results" ask about already. Which ways Mapillary covers and
+# which traffic signs it has detected comes fresh from data.vizsim.de. The files go to the folder cycle_routes/
+# of the branch "results"; a campaign whose search fails keeps the ones it has there.
+# Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
 name: Cycle routes
 
 on:
-  push:
-    branches: [cycle-routes]
-    paths:
-      - src/**
-      - scripts/contact_sheet.py
-      - .github/workflows/cycle-routes.yml
+  push: # PROBE
+    branches: [cycle-routes] # PROBE
+  workflow_dispatch:
+    inputs:
+      osm_run:
+        description: Use the prepared OSM data of this run of "Search Germany" (its number), empty for the newest
+        default: ""
 
 permissions:
-  contents: write # only this branch
+  contents: write # the branch "results"
+  actions: read # which data the cache has
 
 concurrency:
-  group: cycle-routes
-  cancel-in-progress: true
+  group: search # "Search Germany" writes to the same branch
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
-env:
-  OSM_RUN: "51059932384" # OSM of 21 December 2026
-
 jobs:
+  osm:
+    name: Find the OSM data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.newest.outputs.run }}
+    steps:
+      - id: newest
+        run: |
+          if [ -z "$RUN" ]; then
+            RUN=$(gh cache list --ref "refs/heads/$MAIN" --key osm- --sort created_at --order desc --limit 1 \
+              --json key --jq '.[].key | ltrimstr("osm-")')
+          fi
+          if [ -z "$RUN" ]; then
+            echo "::error title=No OSM data::The cache has none. Run Search Germany first, it prepares them."
+            exit 1
+          fi
+          echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+        env:
+          RUN: ${{ inputs.osm_run }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
   search:
+    needs: osm
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      OUT: cycle_routes/${{ matrix.campaign }}
+      OUT: data/out/cycle_routes/${{ matrix.campaign }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -58,12 +85,12 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: data/osm
-          key: osm-${{ env.OSM_RUN }}
+          key: osm-${{ needs.osm.outputs.run }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v6
         with:
           path: data/mapillary_trafficsigns
-          key: signs-${{ env.OSM_RUN }}
+          key: signs-${{ needs.osm.outputs.run }}
       - name: Newest signs and coverage
         run: >
           uv run --locked python -c "from radluecken import evidence, paths;
@@ -72,12 +99,10 @@ jobs:
         run: |
           mkdir -p "$OUT"
           {
-            echo '```'
             uv run --locked radluecken ${{ matrix.command }} --known data/last/findings.json
             uv run --locked radluecken tasks --findings data/out/${{ matrix.campaign }}.json --out "$OUT"
-            echo '```'
           } | tee "$OUT/log.txt"
-          cat "$OUT/log.txt" >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; cat "$OUT/log.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           # Optional: with it every task links to the newest images instead of the Mapillary map.
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
@@ -87,15 +112,24 @@ jobs:
         run: uv run --script scripts/contact_sheet.py "$OUT/findings.json" "$OUT"
         env:
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
-      - name: Keep the result on this branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$OUT"
-          git diff --cached --quiet && exit 0  # nothing new
-          git commit -q -m "${{ matrix.command }} of $(date +%F), run $GITHUB_RUN_ID"
-          for attempt in 1 2 3; do  # the other search may push at the same time
-            git pull -q --rebase origin cycle-routes && git push origin HEAD:cycle-routes && exit 0
-            sleep 5
-          done
-          exit 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.campaign }}
+          path: ${{ env.OUT }}
+          overwrite: true
+          retention-days: 14
+
+  results:
+    name: Put them on the branch "results"
+    needs: search
+    if: ${{ !cancelled() && needs.search.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: data/out/cycle_routes
+      - run: scripts/put_results.sh data/out "Cycle routes of $(date +%F), run $GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
