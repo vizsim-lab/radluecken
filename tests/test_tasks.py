@@ -165,7 +165,7 @@ def test_text_of_a_farm_track():
     text = instructions.text(track(covered=1.0, pano=True))
     assert "Die Radroute [**„Rheinradweg“**](https://www.openstreetmap.org/relation/33) führt hier **520 m**" in text
     assert "(260) → `motor_vehicle=agricultural` statt `vehicle=agricultural`" in text
-    assert "nur `traffic_sign=DE:250,1026-36` ergänzen.\n" in text and "zu Fuß" not in text.replace("Zu", "zu")
+    assert "nur `traffic_sign=DE:250,1026-36` ergänzen.\n" in text and "Zu Fuß" not in text
     assert "Radfahrten" not in text and "MOVEBIS" not in text  # no rides are behind this one
     assert "Mapillary-Bilder in 360°" in text and "engine=fossgis_valhalla_bicycle" in text
 

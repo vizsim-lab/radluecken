@@ -14,8 +14,9 @@ The rides come from STADTRADELN (project MOVEBIS, TU Dresden), counted per stree
 
 - **MapRoulette challenge for the gaps:** [57655](https://maproulette.org/challenge/57655), changeset hashtag `#missing-bike-link_ridden-routes`
 - **MapRoulette challenge for the oneway streets:** [57656](https://maproulette.org/challenge/57656), changeset hashtag `#missing-oneway-bicycle_ridden-routes`
+- **MapRoulette challenge for the farm tracks:** [57661](https://maproulette.org/challenge/57661), changeset hashtag `#closed-farm-track_cycle-routes`
 
-Both are public since 22 December 2026.
+The first two are public since 22 December 2026, the third one is still unlisted.
 
 The run of that day (OSM of the day before) tested 3 million points on ridden paths and left **525 gaps**: 267 footways without `bicycle=*`, 137 ways closed by `vehicle=*` or `access=*` (mostly farm tracks tagged `vehicle=agricultural`), 55 spots with no way at all, 45 barriers and old closures, 21 others. 84 of them are on a signed cycle route. Plus **766 oneway streets**; 71 more were left out because the signs already say that bicycles have to obey the direction. For 929 of the 1,291 spots there is a Mapillary image.
 

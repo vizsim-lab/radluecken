@@ -79,5 +79,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add cycle_routes
+          git diff --cached --quiet && exit 0  # nothing new
           git commit -q -m "Farm tracks of $(date +%F), run $GITHUB_RUN_ID"
           git push origin HEAD:cycle-routes
