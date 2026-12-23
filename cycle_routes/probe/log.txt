@@ -1,0 +1,5 @@
+16425 roads, 1830 km
+41327 cycleways near them
+833 of them without it for 40.0 m or more
+Counter({0: 94881, 1: 18370, 2: 750}) 2.3 MB
+1526 signs [('regulatory--shared-path-pedestrians-and-bicycles--g1', 310), ('regulatory--pedestrians-only--g1', 268), ('regulatory--no-entry--g1', 248), ('regulatory--bicycles-only--g1', 164), ('regulatory--dual-path-bicycles-and-pedestrians--g1', 156), ('regulatory--road-closed-to-vehicles--g3', 89), ('complementary--except-bicycles--g1', 81), ('regulatory--no-motor-vehicles--g1', 54), ('regulatory--one-way-right--g1', 50), ('complementary--bike-route--g1', 37), ('regulatory--dual-path-pedestrians-and-bicycles--g1', 28), ('regulatory--one-way-left--g1', 27), ('regulatory--no-bicycles--g1', 14)]
