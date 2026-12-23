@@ -219,9 +219,9 @@ def tasks_(args):
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
     asked = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
-    on_routes = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
-    if on_routes and paths.OSM.exists():  # else they keep the ones they have
-        cycle_routes.add_surroundings(on_routes, regions.Osm(paths.OSM), paths.WORK / "surroundings")
+    routed = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
+    if routed and paths.OSM.exists():  # else they keep the ones they have
+        cycle_routes.add_surroundings(routed, regions.Osm(paths.OSM), paths.WORK / "surroundings")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "findings.json").write_text(
         json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"

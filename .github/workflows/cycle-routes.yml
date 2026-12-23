@@ -14,8 +14,6 @@
 name: Cycle routes
 
 on:
-  push: # PROBE
-    branches: [cycle-routes] # PROBE
   workflow_dispatch:
     inputs:
       osm_run:
