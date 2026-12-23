@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from radluecken import classify, sidepaths
 from radluecken.evidence import ANSWERS, ONEWAY_ANSWERS, SIGNS
+from radluecken.missing_cycleways import CLOSED, PATH
 
 # A hard line break in Markdown is two spaces at the end of a line. A constant, because
 # editors trim trailing spaces.
@@ -562,7 +563,7 @@ ein und verbinde ihn an beiden Enden und an den Einmündungen.
 - **nur ein Streifen auf der Fahrbahn** → an der Straße `lane` statt `separate`
 - **kein Radweg** → an der Straße `no` statt `separate`"""
 FOUND_PATH = """\
-- **Radweg oder gemeinsamer Geh- und Radweg** → Ergänze am Weg `bicycle=designated` und was nach dem Schild noch dazu \
+- **Radweg oder gemeinsamer Geh- und Radweg** → Setze am Weg `bicycle=designated` und was nach dem Schild noch dazu \
 gehört.
 - **Gehweg mit „Radverkehr frei“** (239 und 1022-10) → am Weg `bicycle=yes`, an der Straße `no` statt `separate`
 - **Gehweg ohne Freigabe** → an der Straße `no` statt `separate`"""
@@ -664,6 +665,8 @@ def _beside_road(record) -> str:
     def there(way) -> str:
         """ "ist auf 260 m keiner", with the verb first."""
         long = f"auf **{metres(way['metres'])}**"
+        if way["kind"] == CLOSED:
+            return f"liegt {long} nur ein Gehweg, der in OSM für Fahrräder gesperrt ist"
         return f"liegt {long} nur ein Weg, an dem `bicycle=*` fehlt" if way["elements"] else f"ist {long} keiner"
 
     if ways[0]["either"]:
@@ -693,7 +696,7 @@ def _beside_road(record) -> str:
         more.append("Auf der anderen Seite gibt es einen Radweg, aber nur für die Gegenrichtung.")
     if sidepaths.signed(record):
         more.append("Das blaue Schild steht schon in OSM.")
-    if record["closed"] and not any(way["elements"] for way in ways):
+    if record["closed"] and not any(way["kind"] == PATH for way in ways):
         more.append("Die Straße selbst ist für Fahrräder gesperrt, ein Fahrrad-Router kommt hier also nicht durch.")
     return (" ".join(out) + " " + " ".join(more)).replace("\n ", "\n").strip()
 

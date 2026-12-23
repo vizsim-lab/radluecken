@@ -134,8 +134,9 @@ Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](h
         name="Radrouten in Deutschland: Fehlt hier der Radweg neben der Straße?",
         description="""\
 Hier führen Radrouten an Straßen entlang, die laut OSM einen eigenen Radweg haben (zum Beispiel \
-`cycleway:right=separate`). Eingetragen ist dort aber keiner, oder nur ein Weg ohne `bicycle=*`. Es gibt drei \
-Möglichkeiten: Der Radweg fehlt auf der Karte, dem Weg daneben fehlt ein Tag, oder das Tag an der Straße stimmt nicht.
+`cycleway:right=separate`). Eingetragen ist dort aber keiner, oder nur ein Weg ohne `bicycle=*` oder mit \
+`bicycle=no`. Es gibt drei Möglichkeiten: Der Radweg fehlt auf der Karte, die Tags am Weg daneben stimmen nicht, oder \
+das Tag an der Straße stimmt nicht.
 
 **So entstehen die Aufgaben:** Ein Skript sieht alle 10 Meter nach, ob neben der Straße ein Radweg liegt. Liegt auf \
 der anderen Seite einer für beide Richtungen, wird keine Aufgabe daraus. Zuerst kommen Stellen, an denen Mapillary ein \

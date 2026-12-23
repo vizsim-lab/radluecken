@@ -2,8 +2,9 @@
 
 `cycleway:right=separate` on a road says that its cycleway is mapped beside it, and so does
 `bicycle=use_sidepath`. Where nothing is there, the cycleway is missing on the map, or a footway beside
-the road lacks its `bicycle=*`, or the tag of the road is wrong. For every such stretch the record says on
-which side it is, what lies there instead and whether a cycleway goes on at its ends.
+the road lacks its `bicycle=*` or is closed to bicycles by mistake, or the tag of the road is wrong. For
+every such stretch the record says on which side it is, what lies there instead and whether a cycleway goes
+on at its ends.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, re
 from radluecken.findings import SHOWN_TAGS
 from radluecken.sidepaths import Net, Roads, signposted, surroundings
 
-NOTHING, PATH = "no_cycleway", "path_without_bicycle"  # what is there instead
+# What is there instead.
+NOTHING, PATH, CLOSED = "no_cycleway", "path_without_bicycle", "footway_closed_to_bicycles"
 STEP_M = 10.0  # between the points of a road at which one looks to both sides
 REACH_M = 30.0  # from the middle of the road to its cycleway
 PATH_M = 20.0  # the same to a footway that may be the cycleway
@@ -45,7 +47,7 @@ ROADS = frozenset(
 )
 LEFT, RIGHT = 0, 1
 CLAIMS = {"cycleway:left": (LEFT,), "cycleway:right": (RIGHT,), "cycleway:both": (LEFT, RIGHT)}
-CYCLEWAY, FOOTWAY, LANE, WORKS = range(4)
+CYCLEWAY, FOOTWAY, SIDEWALK, LANE, WORKS = range(5)
 
 
 # --- What the tags say ------------------------------------------------------
@@ -77,7 +79,7 @@ def what(tags) -> int | None:
     """What a way beside a road is good for."""
     highway, bicycle = tags["highway"], tags.get("bicycle")
     if highway != "cycleway" and (bicycle in rules.NO or (not bicycle and classify.sign_says(tags) is False)):
-        return None  # a sidewalk, and somebody has made sure
+        return SIDEWALK if highway in ("path", "footway", "pedestrian") else None  # somebody has made sure
     if highway == "construction":
         return WORKS if tags.get("construction") in ("cycleway", "path", "footway") else None
     if highway == "cycleway":
@@ -133,8 +135,8 @@ class Beside:
         order = np.argsort(-np.abs(across), kind="stable")  # the nearest is written last
         i, j, across = i[order], j[order], across[order]
         where = kinds[way[j]], np.where(across > 0, LEFT, RIGHT), i
-        self.way = np.full((4, 2, len(road)), -1)
-        self.away = np.full((4, 2, len(road)), np.inf)
+        self.way = np.full((WORKS + 1, 2, len(road)), -1)
+        self.away = np.full((WORKS + 1, 2, len(road)), np.inf)
         self.way[where], self.away[where] = way[j], np.abs(across)
 
 
@@ -237,9 +239,15 @@ def look(row: Row, side: int, part: slice, roads: Roads) -> Found | str:
         return "works"
     if row.share((away[CYCLEWAY] <= FAR_M) & (away[CYCLEWAY] > REACH_M), part) >= MOST:
         return "a cycleway further away"
-    paths = away[FOOTWAY] <= PATH_M
-    kind = PATH if row.share(paths, part) >= MOST else NOTHING
-    if kind == NOTHING and row.share(away[LANE] <= REACH_M, part) >= MOST:
+    kind, instead = NOTHING, Counter()
+    for some, name in ((FOOTWAY, PATH), (SIDEWALK, CLOSED)):
+        here = away[some] <= PATH_M
+        if row.share(here, part) >= MOST:
+            for k, m in zip(way[some, part][here[part]].tolist(), row.metres[part][here[part]].tolist()):
+                instead[k] += m
+            kind = name
+            break
+    if kind != PATH and row.share(away[LANE] <= REACH_M, part) >= MOST:
         return "a side road or track beside it"
     other = row.cycleway[1 - side]
     facing = row.share(other, part) >= MOST
@@ -252,10 +260,6 @@ def look(row: Row, side: int, part: slice, roads: Roads) -> Found | str:
     line = joined(_lines(ways, row, part))
     if all(_led_round(roads, row, line, there) for there in needed):
         return "a cycleway that swings away from the road"
-    instead = Counter()
-    if kind == PATH:
-        for k, m in zip(way[FOOTWAY, part][paths[part]].tolist(), row.metres[part][paths[part]].tolist()):
-            instead[k] += m
     return Found(part, kind, instead, facing)
 
 
@@ -391,7 +395,7 @@ def _record(roads: Roads, gap: Gap, true, as_of) -> dict:
                 "side": "left" if (side == LEFT) != turned else "right",
                 "either": bool(row.either[found.part].all()),
                 "metres": round(float(metres.sum())),
-                "elements": elements(found.instead, PATH),
+                "elements": elements(found.instead, found.kind),
                 "facing": found.facing,
                 "joins": sum(_joins(roads, end, {i for i, _ in row.chain}) for end in ends),
                 "geometry": findings._geojson([supposed]),

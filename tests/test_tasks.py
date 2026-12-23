@@ -359,13 +359,25 @@ def test_text_of_a_missing_cycleway():
 
 def test_text_of_a_footway_that_may_be_the_cycleway():
     [way] = stretch()["cycleways"]
-    text = instructions.text(stretch(cycleways=[way | {"elements": [beside()], "joins": 2, "facing": True}]))
+    text = instructions.text(stretch(cycleways=[way | beside() | {"joins": 2, "facing": True}]))
     assert "### 🚧 Aufgabe: Ist der Weg neben der Straße ein Radweg?" in text
     assert "Dort liegt aber auf **260 m** nur ein Weg, an dem `bicycle=*` fehlt. An beiden Enden geht es mit" in text
     assert "Auf der anderen Seite gibt es einen Radweg, aber nur für die Gegenrichtung." in text
     beside_it = text.split("**Und so der Weg daneben:**\n\n")[1]
     assert beside_it.startswith("- [**Weg 789**](https://www.openstreetmap.org/way/789): `highway=path`\n")
-    assert "→ Ergänze am Weg `bicycle=designated`" in text and "Zeichne ihn" not in text
+    assert "→ Setze am Weg `bicycle=designated`" in text and "Zeichne ihn" not in text
+
+
+def test_text_of_a_footway_that_may_be_closed_by_mistake():
+    [way] = stretch()["cycleways"]
+    closed = way | beside(bicycle="no", traffic_sign="DE:240") | {"kind": "footway_closed_to_bicycles"}
+    record = stretch(cycleways=[closed], closed=True)
+    text = instructions.text(record)
+    assert "### 🚧 Aufgabe: Ist der Weg neben der Straße ein Radweg?" in text
+    assert "liegt aber auf **260 m** nur ein Gehweg, der in OSM für Fahrräder gesperrt ist. " in text
+    assert "`highway=path` `bicycle=no` `traffic_sign=DE:240`\n" in text and "kommt hier also nicht durch" in text
+    assert "→ Setze am Weg `bicycle=designated`" in text and "`bicycle=*` fehlt" not in text
+    assert tasks.feature(record)["properties"]["beside"] == "closed footway"
 
 
 def test_text_of_a_road_that_does_not_say_on_which_side():
@@ -377,7 +389,7 @@ def test_text_of_a_road_that_does_not_say_on_which_side():
     assert "Laut OSM muss man den Radweg daneben benutzen (`bicycle=use_sidepath`). Daneben ist auf **260 m**" in text
     assert "ein Fahrrad-Router kommt hier also nicht durch.\n" in text and "fossgis_valhalla_bicycle" in text
     assert "`bicycle=use_sidepath` an der Straße entfernen" in text and "separate`" not in text
-    known = instructions.text(stretch(cycleways=[ways[0], ways[1] | {"elements": [beside()]}]))
+    known = instructions.text(stretch(cycleways=[ways[0], ways[1] | beside()]))
     assert "aber die Seite steht nicht dabei. Auf der Westseite liegt auf **260 m** nur ein Weg" in known
     assert "Zeichne ihn" not in known
 
@@ -386,7 +398,7 @@ def test_text_of_both_sides():
     [way] = stretch()["cycleways"]
     [e] = stretch()["elements"]
     tags = {"highway": "secondary", "cycleway:both": "separate", "bicycle": "use_sidepath"}
-    ways = [way, way | {"towards": None, "side": "left", "elements": [beside()], "metres": 90}]
+    ways = [way, way | beside() | {"towards": None, "side": "left", "metres": 90}]
     text = instructions.text(stretch(cycleways=ways, elements=[e | {"tags": tags}]))
     assert "\n- auf der Ostseite ist auf **260 m** keiner\n- links (in Zeichenrichtung der Straße) liegt auf" in text
     assert "**Und der Weg, der dort schon eingetragen ist?**" in text
@@ -405,10 +417,9 @@ def test_the_images_where_a_cycleway_is_missing():
 
 def test_a_missing_cycleway_that_is_most_likely_there_comes_first():
     [way] = stretch()["cycleways"]
-    signed = beside(traffic_sign="DE:240")
     some = [
         stretch(signs=[blue()]),
-        stretch(cycleways=[way | {"elements": [signed]}]),
+        stretch(cycleways=[way | beside(traffic_sign="DE:240")]),
         stretch(cycleways=[way | {"joins": 2}], images=[]),
         stretch(closed=True, images=[]),
         stretch(images=[seen("1", "road")]),

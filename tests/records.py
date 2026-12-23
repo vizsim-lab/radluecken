@@ -140,8 +140,9 @@ def road(**changes):
 
 
 def beside(number=789, **tags):
-    kind = {"type": "way", "id": number, "kind": "path_without_bicycle", "metres": 260.0, "name": None}
-    return kind | {"tags": {"highway": "path"} | tags}
+    """What to change in the cycleway of `stretch` when a path is there."""
+    path = {"type": "way", "id": number, "kind": "path_without_bicycle", "metres": 260.0, "name": None}
+    return {"kind": path["kind"], "elements": [path | {"tags": {"highway": "path"} | tags}]}
 
 
 def stretch(**changes):

@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from radluecken import classify, instructions, sidepaths
+from radluecken.missing_cycleways import CLOSED, PATH
 
 PRIORITIES = ("high", "medium", "low")
 ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
@@ -154,7 +155,8 @@ def feature(record) -> dict:
         ways = record["cycleways"]
         properties["cycleways"] = "two" if len(ways) > 1 else "one way" if ways[0]["towards"] is not None else "one"
     if record["campaign"] == "missing_cycleways":
-        properties["beside"] = "path" if any(way["elements"] for way in record["cycleways"]) else "nothing"
+        beside = {way["kind"] for way in record["cycleways"]}
+        properties["beside"] = "path" if PATH in beside else "closed footway" if CLOSED in beside else "nothing"
     if record.get("images"):
         properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}

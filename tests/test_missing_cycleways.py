@@ -9,7 +9,7 @@ from world import degrees
 
 from radluecken import cli, paths, regions
 from radluecken import missing_cycleways as missing
-from radluecken.missing_cycleways import LEFT, NOTHING, PATH, RIGHT
+from radluecken.missing_cycleways import CLOSED, LEFT, NOTHING, PATH, RIGHT
 
 pytestmark = pytest.mark.skipif(not shutil.which("osmium"), reason="needs osmium-tool")
 
@@ -90,8 +90,9 @@ def test_a_footway_without_bicycle_may_be_the_cycleway(world):
 @pytest.mark.parametrize("tags", [{"bicycle": "no"}, {"traffic_sign": "DE:239"}])
 def test_a_sidewalk_that_says_so_is_none(world, tags):
     route(world, [road(world)])
-    world.way(EAST_SIDE, highway="footway", **tags)
-    assert the_one(world)["kinds"] == [NOTHING]
+    sidewalk = world.way(EAST_SIDE, highway="footway", **tags)
+    [way] = the_one(world)["cycleways"]
+    assert way["kind"] == CLOSED and [e["id"] for e in way["elements"]] == [sidewalk]
 
 
 @pytest.mark.parametrize(
