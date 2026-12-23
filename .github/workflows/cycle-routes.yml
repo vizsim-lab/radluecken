@@ -1,0 +1,133 @@
+# Signed cycle routes that do not fit the tags of their ways: search, evidence, task texts.
+#
+#   farm-tracks         the route is on a farm track that is closed to bicycles
+#   sidepaths           the route is on a road that is closed because of the cycleway beside it
+#   missing-cycleways   the road says that its cycleway is mapped beside it, but there is none
+#
+# By hand: Actions > Cycle routes > Run workflow. Takes about six minutes.
+#
+# It uses the OSM data that a run of "Search Germany" prepared, as long as the cache has them (about a week),
+# and leaves out what the gaps on the branch "results" ask about already. Which ways Mapillary covers and
+# which traffic signs it has detected comes fresh from data.vizsim.de. The files go to the folder cycle_routes/
+# of the branch "results"; a campaign whose search fails keeps the ones it has there.
+# Nothing here touches MapRoulette: that is the workflow "Upload to MapRoulette".
+name: Cycle routes
+
+on:
+  workflow_dispatch:
+    inputs:
+      osm_run:
+        description: Use the prepared OSM data of this run of "Search Germany" (its number), empty for the newest
+        default: ""
+
+permissions:
+  contents: write # the branch "results"
+  actions: read # which data the cache has
+
+concurrency:
+  group: search # "Search Germany" writes to the same branch
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  osm:
+    name: Find the OSM data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.newest.outputs.run }}
+    steps:
+      - id: newest
+        run: |
+          if [ -z "$RUN" ]; then
+            RUN=$(gh cache list --ref "refs/heads/$MAIN" --key osm- --sort created_at --order desc --limit 1 \
+              --json key --jq '.[].key | ltrimstr("osm-")')
+          fi
+          if [ -z "$RUN" ]; then
+            echo "::error title=No OSM data::The cache has none. Run Search Germany first, it prepares them."
+            exit 1
+          fi
+          echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+        env:
+          RUN: ${{ inputs.osm_run }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
+  search:
+    needs: osm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { command: farm-tracks, campaign: farm_tracks }
+          - { command: sidepaths, campaign: sidepaths }
+          - { command: missing-cycleways, campaign: missing_cycleways }
+    name: ${{ matrix.command }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OUT: data/out/cycle_routes/${{ matrix.campaign }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: results
+          path: data/last
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install osmium-tool
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/osm
+          key: osm-${{ needs.osm.outputs.run }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/mapillary_trafficsigns
+          key: signs-${{ needs.osm.outputs.run }}
+      - name: Newest signs and coverage
+        run: >
+          uv run --locked python -c "from radluecken import evidence, paths;
+          evidence.fetch_signs(paths.SIGNS); evidence.fetch_coverage(paths.COVERAGE)"
+      - name: Search and write the tasks
+        run: |
+          mkdir -p "$OUT"
+          {
+            uv run --locked radluecken ${{ matrix.command }} --known data/last/findings.json
+            uv run --locked radluecken tasks --findings data/out/${{ matrix.campaign }}.json --out "$OUT"
+          } | tee "$OUT/log.txt"
+          { echo '```'; cat "$OUT/log.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          # Optional: with it every task links to the newest images instead of the Mapillary map.
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - name: Two sheets of sample images
+        # Only to judge the choice by eye, so it may fail.
+        continue-on-error: true
+        run: uv run --script scripts/contact_sheet.py "$OUT/findings.json" "$OUT"
+        env:
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.campaign }}
+          path: ${{ env.OUT }}
+          overwrite: true
+          retention-days: 14
+
+  results:
+    name: Put them on the branch "results"
+    needs: search
+    if: ${{ !cancelled() && needs.search.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: data/out/cycle_routes
+      - run: scripts/put_results.sh data/out "Cycle routes of $(date +%F), run $GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}

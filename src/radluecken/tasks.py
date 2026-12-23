@@ -11,7 +11,8 @@ import json
 import re
 from pathlib import Path
 
-from radluecken import classify, instructions
+from radluecken import classify, instructions, sidepaths
+from radluecken.missing_cycleways import CLOSED, PATH
 
 PRIORITIES = ("high", "medium", "low")
 ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
@@ -21,6 +22,12 @@ ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
 
 def priority(record) -> str:
     """high, medium or low: how likely there is something to fix, and how many riders it helps."""
+    if record["campaign"] == "farm_tracks":
+        return _of_farm_track(record)
+    if record["campaign"] == "sidepaths":
+        return _of_sidepath(record)
+    if record["campaign"] == "missing_cycleways":
+        return _of_missing_cycleway(record)
     if record.get("images") == []:
         return "low"  # only for people who know the place
     if record["campaign"] == "oneways":
@@ -60,6 +67,43 @@ def _of_oneway(record) -> str:
     return "medium" if an_end else "low"  # nothing to decide it by yet, the signs hang at the ends
 
 
+def _of_farm_track(record) -> str:
+    """High where the sign lets bicycles in, so the tags are wrong. Else it closes the way, but a plate for
+    bicycles may hang below it."""
+    return "high" if record.get("signs") or _signed(record) else "medium"
+
+
+def _of_sidepath(record) -> str:
+    """High where the cycleway is known to be compulsory. A cycleway of its own for each direction makes the
+    route double, and not every mapper wants that. So these come last."""
+    if len(record["cycleways"]) > 1:
+        return "low"
+    if record.get("signs") or sidepaths.signed(record):
+        return "high"
+    return "low" if record.get("images") == [] else "medium"
+
+
+def _of_missing_cycleway(record) -> str:
+    """High where there is most likely a cycleway, because it has a blue sign or goes on at both ends, and
+    where bicycles do not get along at all as long as it is missing."""
+    known = record.get("signs") or sidepaths.signed(record) or any(way["joins"] == 2 for way in record["cycleways"])
+    if known or record["closed"]:
+        return "high"
+    return "low" if record.get("images") == [] else "medium"
+
+
+def _signed(record) -> bool:
+    """Whether traffic_sign=* on one of the ways says that bicycles may ride there."""
+    return any(classify.sign_says(e["tags"]) for e in record["elements"])
+
+
+def unsigned(record) -> bool:
+    """Whether nothing is known about the sign at a farm track, neither from Mapillary nor in OSM. No task
+    then: there may be images all the same, but hardly any of them shows a sign (one of 48 looked at)."""
+    known = record.get("signs") or record.get("look_at") or _signed(record)
+    return record["campaign"] == "farm_tracks" and not known
+
+
 def _no_entry_for_all(image) -> bool:
     return image["sign"] == "267" and image.get("below") is False
 
@@ -85,11 +129,16 @@ def feature(record) -> dict:
         "instruction": instructions.text(record),
         "mr:priority": priority(record),
         "kind": record["kinds"][0],
-        "rides": record["rides"],
-        "ridden_m": record["route"]["ridden"],
-        "routed_m": record["route"]["now"],
         "osm_date": record["as_of"],
     }
+    if "rides" in record:
+        properties |= {
+            "rides": record["rides"],
+            "ridden_m": record["route"]["ridden"],
+            "routed_m": record["route"]["now"],
+        }
+    else:
+        properties["length_m"] = record["length"]
     if record.get("place"):
         properties["place"] = record["place"]
     if record["campaign"] == "oneways":
@@ -97,7 +146,17 @@ def feature(record) -> dict:
     if record.get("routes"):
         properties["cycle_route"] = "; ".join(record["routes"])
     if record.get("signs"):
-        properties["signs"] = ",".join(s["number"] for s in record["signs"])
+        properties["signs"] = ",".join(dict.fromkeys(s["number"] for s in record["signs"]))
+    if record["campaign"] == "farm_tracks":
+        seen = dict.fromkeys(s["number"] for s in record.get("signs", []) + record.get("look_at", []))
+        properties |= {"signs": ",".join(seen)} if seen else {}
+        properties["covered"] = "pano" if record.get("pano") else "regular" if record.get("covered") else "no"
+    if record["campaign"] == "sidepaths":
+        ways = record["cycleways"]
+        properties["cycleways"] = "two" if len(ways) > 1 else "one way" if ways[0]["towards"] is not None else "one"
+    if record["campaign"] == "missing_cycleways":
+        beside = {way["kind"] for way in record["cycleways"]}
+        properties["beside"] = "path" if PATH in beside else "closed footway" if CLOSED in beside else "nothing"
     if record.get("images"):
         properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}

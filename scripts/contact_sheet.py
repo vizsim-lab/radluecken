@@ -7,8 +7,10 @@
     uv run --script scripts/contact_sheet.py data/out/findings.json data/out
 
 samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
-signs.jpg shows the signs at the ends of the oneway streets close up, first those with a plate below, then
-those without: there no plate for bicycles should be seen, because "no entry" without one means no task.
+signs.jpg shows signs close up: at the ends of the oneway streets, first those with a plate below, then
+those without. There no plate for bicycles should be seen, because "no entry" without one means no task.
+Or the signs at farm tracks and at cycleways, by number. Where a cycleway is missing on the map, the images
+of the road say how often there is one.
 Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
 says.
 """
@@ -28,11 +30,22 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 OF_A_SORT = 6
 WITHOUT_SIGN = 16  # these are the doubtful ones
+OF_MISSING_CYCLEWAYS = 64
+ON_ROUTES = 160  # signs at farm tracks or cycleways, close up
 CLOSE_UP = (("267", True), ("220", True), ("267", False), ("220", False))  # sign, with a plate
 CLASS = {
     "267": "regulatory--no-entry--",
     "220-10": "regulatory--one-way-left--",
     "220-20": "regulatory--one-way-right--",
+    "237": "regulatory--bicycles-only--",
+    "239": "regulatory--pedestrians-only--",
+    "240": "regulatory--shared-path-pedestrians-and-bicycles--",
+    "241": "regulatory--dual-path-",
+    "250": "regulatory--road-closed-to-vehicles--",
+    "251": "regulatory--no-motor-vehicles-except-motorcycles--",
+    "254": "regulatory--no-bicycles--",
+    "260": "regulatory--no-motor-vehicles--",
+    "1022-10": "complementary--except-bicycles--",
 }
 PLATE = {True: "+plate ", False: "alone ", None: ""}
 PLAIN = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})  # not in the font
@@ -51,7 +64,8 @@ def main(findings, folder):
     chosen = []
     for sort, some in sorted(sorts.items()):
         print(*sort, len(some))
-        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else WITHOUT_SIGN))
+        without = OF_MISSING_CYCLEWAYS if sort[0] == "missing_cycleways" else WITHOUT_SIGN
+        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else without))
     _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
 
     chosen = []
@@ -59,6 +73,9 @@ def main(findings, folder):
         some = [(r, i) for r, i in found if (i["sign"] or "").startswith(number) and i.get("below") is plate]
         print("plate below" if plate else "nothing below", number, len(some))
         chosen += some
+    some = [(r, i) for r, i in found if i["sign"] and i["where"] in ("entrance", "way", "cycleway")]
+    some = [some[k] for k in sorted(random.sample(range(len(some)), min(len(some), ON_ROUTES)))]
+    chosen += sorted(some, key=lambda f: f[1]["sign"])
     _sheet(chosen, lambda image: _close_up(session, image), 8, (280, 420)).save(f"{folder}/signs.jpg", quality=80)
 
 
@@ -84,6 +101,7 @@ def _close_up(session, image):
     picture = _picture(answer["thumb_original_url"])
     wide = max((right - left) * picture.width, (bottom - top) * picture.height)
     middle, top = (left + right) / 2 * picture.width, top * picture.height
+    top -= 1.2 * wide if image["sign"].startswith("1") else 0  # a plate hangs below its sign
     cut = (middle - 1.1 * wide, top - 0.4 * wide, middle + 1.1 * wide, top + 2.9 * wide)
     return picture.crop([round(v) for v in cut]), answer
 

@@ -2,6 +2,7 @@
 
 The page is in website/ and needs no build step. `build` copies it and writes its data: spots.json
 for the map and the list, and the details in one file per degree, loaded when a spot is opened.
+A challenge is on it as soon as it is public on MapRoulette.
 """
 
 from __future__ import annotations
@@ -21,70 +22,79 @@ from urllib3.util import Retry
 from radluecken import instructions, paths, tasks
 from radluecken.campaigns import CAMPAIGNS
 
+SHOWN = tuple(CAMPAIGNS)  # a spot names its campaign by the place here, the page has them in the same order
 API = "https://maproulette.org/api/v2"  # v3 does not list the tasks of a challenge yet
 # The states of API v2 that settle a task. The others (created, skipped) leave it open.
 SETTLED = {1: "fixed", 2: "not_an_issue", 5: "already_fixed", 6: "cant_complete"}
 
 
-def ask_maproulette(challenge: int, per_page: int = 500) -> dict[str, dict]:
-    """Number and state of every task of a challenge, by the id of its spot. Public, needs no token."""
+def ask_maproulette(challenge: int, per_page: int = 500) -> dict[str, dict] | None:
+    """Number and state of every task of a challenge, by the id of its spot, None unless the challenge is
+    public. Needs no token."""
     session = requests.Session()
     retry = Retry(total=4, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
     session.mount("https://", requests.adapters.HTTPAdapter(max_retries=retry))
+
+    def get(path, **params):
+        r = session.get(f"{API}/challenge/{challenge}{path}", params=params, timeout=300)
+        r.raise_for_status()
+        return r.json()
+
+    about = get("")
+    if about["deleted"] or not about["enabled"]:
+        return None
     found, page = {}, 0
     while True:
-        r = session.get(f"{API}/challenge/{challenge}/tasks", params={"limit": per_page, "page": page}, timeout=300)
-        r.raise_for_status()
-        answer = r.json()
+        answer = get("/tasks", limit=per_page, page=page)
         found |= {t["name"]: {"task": t["id"], "state": SETTLED.get(t["status"], "open")} for t in answer}
         if len(answer) < per_page:
             return found
         page += 1
 
 
-def build(records, out: Path, states: dict[str, dict] | None = None, asked: date | None = None) -> list[dict]:
+def build(records, out: Path, states: dict | None = None, asked: date | None = None) -> list[dict]:
     """Write the website to `out` and return its spots.
 
-    With `states` (by the id of the spot) only spots that are on MapRoulette are shown: a search may
-    have found others that nobody has uploaded yet. Without, all are shown and none links to a task.
+    With `states` (of the public campaigns, each by the id of the spot) only spots that are on MapRoulette
+    are shown: a search may have found others that nobody has uploaded yet. Without, all are shown and none
+    links to a task.
     """
     if states is not None:
-        records = [r for r in records if r["id"] in states]
-    records = [r for r in records if not tasks.answered(r)]
+        records = [r for r in records if r["id"] in states.get(r["campaign"], {})]
+    records = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
     if not records:
         raise ValueError("no spots to show")
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(paths.WEBSITE, out)
-    campaigns = list(CAMPAIGNS)
     spots, details = [], {}
     for r in records:
         spots.append(
             {
                 "id": r["id"],
-                "campaign": campaigns.index(r["campaign"]),
-                "kind": r["kinds"][0],
+                "campaign": SHOWN.index(r["campaign"]),
+                "kind": "farm_track" if r["campaign"] == "farm_tracks" else r["kinds"][0],
                 "priority": tasks.PRIORITIES.index(tasks.priority(r)),
                 "lon": r["lon"],
                 "lat": r["lat"],
-                "rides": r["rides"],
+                "rides": r.get("rides"),
+                "length": r["length"],
                 "place": r.get("place"),
                 "name": next((e["name"] for e in r["elements"] if e.get("name")), None),
                 "route": next(iter(r.get("routes") or []), None),
                 "image": bool(r.get("images")),
                 "state": "open",
             }
-            | (states or {}).get(r["id"], {})
+            | (states or {}).get(r["campaign"], {}).get(r["id"], {})
         )
-        details.setdefault(f"{math.floor(r['lon'])}_{math.floor(r['lat'])}", []).append(
-            {"id": r["id"], "text": instructions.text(r)} | {k: r[k] for k in ("geometry", "route", "around")}
-        )
-    spots.sort(key=lambda s: (s["priority"], -s["rides"], s["id"]))
+        details.setdefault(f"{math.floor(r['lon'])}_{math.floor(r['lat'])}", []).append(_detail(r))
+    # Those with rides come first, there one can see how many people a spot is about.
+    spots.sort(key=lambda s: (s["priority"], -(s["rides"] or 0), -s["length"], s["id"]))
     _write(
         out / "spots.json",
         {
-            "osm": records[0]["as_of"],
+            "osm": min(r["as_of"] for r in records),
             "asked": asked.isoformat() if asked else None,
-            "challenges": [CAMPAIGNS[c].challenge for c in campaigns],
+            "challenges": [CAMPAIGNS[c].challenge if states is None or c in states else None for c in SHOWN],
             "spots": spots,
         },
     )
@@ -93,6 +103,16 @@ def build(records, out: Path, states: dict[str, dict] | None = None, asked: date
         _write(out / "spots" / f"{degree}.json", found)
     _write(out / "germany.json", _germany())
     return spots
+
+
+def _detail(record) -> dict:
+    """What the page needs of a spot once it is opened: the text of the task and what its sketch shows."""
+    detail = {"id": record["id"], "text": instructions.text(record)} | {k: record[k] for k in ("geometry", "around")}
+    if "rides" in record:
+        return detail | {"route": record["route"]}  # between these two points the router was asked
+    if "entrances" in record:
+        return detail | {"entrances": [[door["lon"], door["lat"]] for door in record["entrances"]]}
+    return detail | {"beside": [way["geometry"] for way in record["cycleways"]]}
 
 
 def _germany() -> list:

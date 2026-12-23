@@ -96,8 +96,13 @@ class Client:
         return found[0] if found else None
 
     def create(self, campaign: str, settings: Campaign) -> dict:
-        """A new challenge in the user's default project. It starts unlisted."""
-        return self._call("POST", "/challenges", json=_body(settings) | {"metadata": {MARK: campaign}}).json()
+        """A new challenge in the user's home project. It starts unlisted."""
+        try:
+            return self._call("POST", "/challenges", json=_body(settings) | {"metadata": {MARK: campaign}}).json()
+        except ApiError as e:
+            if e.status == 500:
+                e.add_note("No project named Home_<OSM id>? Signing in to the website once more makes a new one.")
+            raise
 
     def update(self, number: int, settings: Campaign) -> dict:
         return self._call("PATCH", f"/challenges/{number}", tries=4, json=_body(settings)).json()

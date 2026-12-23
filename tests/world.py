@@ -44,7 +44,7 @@ class World:
         return number
 
     def route(self, ways, **tags):
-        """A relation along these ways."""
+        """A relation along these ways, each alone or as (way, role)."""
         self.routes.append((700_000_000 + len(self.routes), ways, tags))
 
     def ride(self, points, there, back=0, step=25.0):
@@ -77,7 +77,7 @@ class World:
             for number, nodes, edited, tags in self.ways:
                 out.add_way(mutable.Way(id=number, version=2, visible=True, timestamp=edited, nodes=nodes, tags=tags))
             for number, ways, tags in self.routes:
-                members = [("w", way, "") for way in ways]
+                members = [("w", *(way if isinstance(way, tuple) else (way, ""))) for way in ways]
                 out.add_relation(
                     mutable.Relation(id=number, version=1, visible=True, timestamp=LONG_AGO, members=members, tags=tags)
                 )

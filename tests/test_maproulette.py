@@ -42,6 +42,8 @@ class Server(BaseHTTPRequestHandler):
             link = {"Link": f'<{self.server.base}/challenges?role=write&cursor={page + 1}>; rel="next"'} if more else {}
             return self._answer(200, state["challenges"][page : page + 1], **link)
         if self.command == "POST":
+            if not state["home"]:
+                return self._answer(500, {"title": "Internal Server Error"})
             c = json.loads(body) | {
                 "id": len(state["challenges"]) + 1,
                 "visibility": "unlisted",
@@ -72,7 +74,7 @@ def server(monkeypatch):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Server)
     httpd.base = f"http://127.0.0.1:{httpd.server_port}/api/v3"
-    httpd.state = {"challenges": [], "calls": [], "tasks": set(), "busy": 0}
+    httpd.state = {"challenges": [], "calls": [], "tasks": set(), "busy": 0, "home": True}
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield httpd
     httpd.shutdown()
@@ -110,6 +112,13 @@ def test_errors_say_what_the_server_says(server):
         Client(TOKEN[:-1], server.base)
     with pytest.raises(ValueError, match="no token for API v3"):
         Client("MLY|1|a", server.base)
+
+
+def test_without_the_home_project_the_error_says_so(server):
+    server.state["home"] = False
+    with pytest.raises(ApiError, match="Internal Server Error") as error:
+        Client(TOKEN, server.base).create("gaps", CAMPAIGNS["gaps"])
+    assert "Home_<OSM id>" in error.value.__notes__[0]
 
 
 def test_a_file_that_shrinks_is_suspicious():

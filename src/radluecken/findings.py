@@ -307,37 +307,63 @@ def name_places(records, places) -> None:
             r["place"] += f", {names[towns[np.argmin(away[towns] / reach)]]}"
 
 
-# Width a way is drawn with on the review page, by its importance.
+# Width a way is drawn with on the website, by its importance.
 _WIDE = frozenset({"motorway", "trunk", "primary", "secondary", "tertiary"})
 _NARROW = frozenset(
     {"footway", "steps", "path", "cycleway", "pedestrian", "track", "bridleway", "corridor", "platform"}
 )
 
 
-def surroundings(record, net: Network, most_m: float = 300.0) -> dict:
-    """The ways around a finding for the review page, in whole metres from its main spot.
+def _per_degree(lat: float) -> np.ndarray:
+    """Metres per degree east and north."""
+    return 111_320 * np.array([np.cos(np.radians(lat)), 1.0])
 
-    One list per piece of way: width (2 main road, 1 street, 0 path), 1 where a router may ride,
-    then x, y, x, y, ...
+
+def window(geometry, spot, most_m: float = 300.0, wide: float = 1.0, whole: bool = False):
+    """What the sketch of a finding shows, with north up: its middle in degrees, half its height in metres,
+    and its metric outline, `wide` times as wide as high.
+
+    `spot` is in the middle, or with `whole` the middle of the geometry if all of it fits in then.
     """
-    lon, lat = record["lon"], record["lat"]
-    x, y = TO_METRES.transform(lon, lat)
-    xs, ys = TO_METRES.transform(*np.array(_points(record["geometry"])).T)
-    half = float(np.clip(max(np.abs(xs - x).max(), np.abs(ys - y).max()) + 50, 110, most_m))
-    window = shapely.box(x - half, y - half, x + half, y + half)
-    scale = 111_320 * np.array([np.cos(np.radians(lat)), 1.0])
-    ways = []
-    for way in np.unique(net.sw[net.tree.query(window, predicate="intersects")]).tolist():
-        highway = net.tags[way].get("highway")
-        width = 2 if highway in _WIDE else 0 if highway in _NARROW else 1
-        opened = int(rules.OPEN in (net.fwd[way], net.bwd[way]))
-        cut = shapely.intersection(_way_line(net, way), window)
+    middle, scale = np.array(spot, float), _per_degree(spot[1])
+    points = (np.array(_points(geometry)) - middle) * scale
+    low, high = points.min(0), points.max(0)
+    reach = np.abs(points).max() + 50
+    if whole and (needed := (high - low).max() / 2 + 50) <= most_m:
+        middle, reach = middle + (low + high) / 2 / scale, needed
+    half = float(np.clip(reach, 110, most_m))
+    corners = middle + half * np.array([(-wide, -1), (wide, -1), (wide, 1), (-wide, 1)]) / scale
+    return middle, half, shapely.Polygon(np.stack(TO_METRES.transform(*corners.T), 1))
+
+
+def ways_of(net: Network):
+    """The ways of a network for `surroundings`."""
+
+    def near(area):
+        for way in np.unique(net.sw[net.tree.query(area, predicate="intersects")]).tolist():
+            yield _way_line(net, way), net.tags[way], rules.OPEN in (net.fwd[way], net.bwd[way])
+
+    return near
+
+
+def surroundings(shown, near) -> dict:
+    """The ways for the sketch of a finding on the website, in whole metres from its middle ("at").
+
+    `shown` is a `window`, `near(area)` gives (line, tags, whether a router may ride there) of the ways in
+    a metric area. One list per piece of way: width (2 main road, 1 street, 0 path), 1 where a router may
+    ride, then x, y, x, y, ...
+    """
+    middle, half, area = shown
+    scale, ways = _per_degree(middle[1]), []
+    for line, tags, opened in near(area):
+        width = 2 if tags.get("highway") in _WIDE else 0 if tags.get("highway") in _NARROW else 1
+        cut = shapely.intersection(line, area)
         for part in getattr(cut, "geoms", [cut]):
             if part.geom_type == "LineString" and not part.is_empty:
                 degrees = np.stack(TO_DEGREES.transform(*shapely.get_coordinates(part).T), 1)
-                metres = np.round((degrees - (lon, lat)) * scale).astype(int)
-                ways.append([width, opened, *metres.ravel().tolist()])
-    return {"half": round(half), "ways": ways}
+                metres = np.round((degrees - middle) * scale).astype(int)
+                ways.append([width, int(opened), *metres.ravel().tolist()])
+    return {"at": [round(v, 7) for v in middle.tolist()], "half": round(half), "ways": ways}
 
 
 def motorways(record, net: Network, within_m: float = 60.0) -> list:

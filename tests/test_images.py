@@ -5,7 +5,7 @@ import math
 
 import mapbox_vector_tile
 import pytest
-from records import gap, street
+from records import cycleway, gap, road, street, track
 
 from radluecken import images
 
@@ -184,6 +184,88 @@ def test_a_gap_shows_the_sign_beside_it():
     assert (found["id"], found["sign"], found["where"]) == ("with the sign", "239", "spot")
     [found] = images._of_gap(record, {}, lambda lon, lat: [image("of the spot", 0, -9)])
     assert (found["id"], found["sign"]) == ("of the spot", None)
+
+
+def farm_track(**changes):
+    """From the origin 200 m to the north, with an entrance at both ends."""
+    south, north = at(0, 10), at(0, 190)
+    doors = [{"lon": south[0], "lat": south[1], "into": 0}, {"lon": north[0], "lat": north[1], "into": 180}]
+    return track(entrances=doors, **changes)
+
+
+def test_one_image_of_each_entrance_and_one_of_a_sign_further_in():
+    record = farm_track(
+        signs=[sign("260", "inside", 3, 100) | {"entrance": None}],
+        look_at=[sign("250", "north", 3, 188) | {"entrance": 1}],
+    )
+    of_sign = {"north": [image("no vehicles", 0, 200, 180, captured=5 * YEAR)], "inside": [image("no cars", 0, 90)]}
+    asked = []
+
+    def around(lon, lat):
+        asked.append((lon, lat))
+        return [image("looks in", 0, 1), image("looks out", 0, 20, 180), image("drives past", 0, 0, 90)]
+
+    found = images._of_track(record, of_sign, around)
+    assert asked == [tuple(at(0, 10))]  # where a sign was detected, its image is enough
+    assert [(i["id"], i["sign"], i["where"], i.get("entrance")) for i in found] == [
+        ("no cars", "260", "way", None),
+        ("no vehicles", "250", "entrance", 1),
+        ("looks in", None, "entrance", 0),
+    ]
+
+
+def test_an_image_that_shows_two_signs_is_linked_once():
+    signs = [sign("1022-10", "plate", 3, 12) | {"entrance": 0}]
+    record = farm_track(signs=signs, look_at=[sign("250", "above", 3, 30) | {"entrance": None}])
+    both = [image("both", 0, 0)]
+    found = images._of_track(record, {"plate": both, "above": both}, nothing)
+    assert [(i["id"], i["sign"]) for i in found] == [("both", "1022-10")]
+
+
+def beside(**changes):
+    """A road that leads 200 m to the north, with a cycleway 5 m east of it and one 5 m west."""
+    lines = [{"type": "LineString", "coordinates": [at(east, 0), at(east, 200)]} for east in (5, -5)]
+    ways = [{"towards": 180 * k, "elements": [cycleway()], "geometry": line} for k, line in enumerate(lines)]
+    return road(cycleways=ways, **changes)
+
+
+def test_one_image_of_a_sign_at_each_cycleway():
+    signs = [sign("240", "gone", 5, 50) | {"cycleway": 0}, sign("240", "right", 5, 100) | {"cycleway": 0}]
+    signs.append(sign("241", "left", -5, 150) | {"cycleway": 1})
+    of_sign = {"gone": [], "right": [image("to the north", 0, 90)], "left": [image("to the south", 0, 160, 180)]}
+    found = images._of_cycleways(beside(signs=signs), of_sign, None)
+    assert [(i["id"], i["sign"], i["where"], i["cycleway"]) for i in found] == [
+        ("to the north", "240", "cycleway", 0),
+        ("to the south", "241", "cycleway", 1),
+    ]
+    # One image may show both.
+    both = images._of_cycleways(beside(signs=signs), dict.fromkeys(of_sign, [image("both", 0, 90)]), None)
+    assert [(i["id"], i["cycleway"]) for i in both] == [("both", 0)]
+
+
+def test_without_a_sign_one_image_looks_at_the_road():
+    asked = []
+
+    def around(lon, lat):
+        asked.append(round((lat - LAT) * 111_320))
+        return [image("of the start", 0, -9)] if lat < at(0, 50)[1] else []
+
+    [found] = images._of_cycleways(beside(signs=[], look_at=[]), {}, around)
+    assert (found["id"], found["sign"], found["where"]) == ("of the start", None, "road") and asked == [100, 0]
+    assert images._of_cycleways(beside(), {}, nothing) == []
+
+
+def test_images_of_a_farm_track_come_from_mapillary(monkeypatch):
+    monkeypatch.setattr(images.Mapillary, "around", nothing_from)
+    monkeypatch.setattr(images.Mapillary, "of_signs", lambda self, ids: {"s": [image("a", 0, 0)]} if ids else {})
+    records = [farm_track(signs=[sign("260", "s", 3, 12) | {"entrance": 0}], look_at=[]), farm_track()]
+    records.append(beside(signs=[sign("240", "s", 5, 9) | {"cycleway": 1}]))
+    assert images.add_images(records, "MLY|1|a", workers=1) == 2
+    assert [[i["id"] for i in r["images"]] for r in records] == [["a"], [], ["a"]]
+
+
+def nothing_from(self, lon, lat):
+    return []
 
 
 class Session:

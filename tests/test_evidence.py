@@ -1,10 +1,7 @@
 from datetime import date
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
-import shapely
-from records import gap, street
+from records import cycleway, gap, road, street, stretch, track, write_signs
 
 from radluecken import evidence
 
@@ -27,18 +24,7 @@ def signs(tmp_path):
         (10, "regulatory--no-entry--g1", "2023-01-01", 13.3263, 52.5094),  # 40 m beyond the stretch
         (11, "regulatory--bicycles-only--g1", "2026-01-01", 13.3263, 52.5093),  # there, too
     ]
-    ids, values, seen, lon, lat = zip(*rows)
-    pq.write_table(
-        pa.table(
-            {
-                "id": pa.array(ids, pa.int64()),
-                "value": values,
-                "last_seen_at": seen,
-                "geometry": pa.array(shapely.to_wkb(shapely.points(lon, lat)).tolist(), pa.binary()),
-            }
-        ),
-        tmp_path / "mapillary_traffic-signs_DE-BE_latest.parquet",
-    )
+    write_signs(tmp_path, rows)
     return evidence.read_signs(tmp_path, date(2026, 12, 19))
 
 
@@ -63,3 +49,72 @@ def test_signs_that_answer_the_question_either_way(signs):
 def test_missing_sign_files_are_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         evidence.read_signs(tmp_path, date(2026, 12, 19))
+
+
+CLOSED, NO_MOTOR = "regulatory--road-closed-to-vehicles--g3", "regulatory--no-motor-vehicles--g1"
+
+
+def test_the_signs_of_a_farm_track(tmp_path):
+    gate, inside, behind = (8.3420, 48.9903), (8.3393, 48.98965), (8.3366, 48.9889)
+    rows = [
+        (1, CLOSED, "2018-05-01", gate[0] + 0.0001, gate[1]),  # 7 m from the entrance; how old does not matter there
+        (2, CLOSED, "2026-05-01", gate[0] + 0.0002, gate[1]),  # the same number again, further off
+        (3, FREE, "2026-05-01", gate[0] + 0.0001, gate[1]),
+        (4, NO_MOTOR, "2026-05-01", *inside),  # 200 m from both entrances, but right beside the way
+        (5, SHARED, "2026-05-01", inside[0], inside[1] + 0.00015),  # 16 m off, about another way
+        (6, "regulatory--no-entry--g1", "2026-05-01", *behind),  # says nothing here
+        (7, NO_MOTOR, "2015-05-01", *behind),  # too old
+    ]
+    write_signs(tmp_path, rows)
+    line = {"type": "LineString", "coordinates": [[9.0, 49.0], [9.01, 49.0]]}
+    near, far = track(), track(geometry=line, entrances=[{"lon": 9.0, "lat": 49.0, "into": 90, "from": []}])
+    signs = evidence.read_signs(tmp_path, date(2026, 12, 21), evidence.ON_ROUTES_WITHIN_YEARS)
+    assert evidence.add_signs_to_tracks([near, far], signs) == 1
+    assert [(s["number"], s["id"], s["entrance"]) for s in near["signs"]] == [("1022-10", "3", 0), ("260", "4", None)]
+    assert [(s["number"], s["id"], s["entrance"]) for s in near["look_at"]] == [("250", "1", 0)]
+    assert far["signs"] == far["look_at"] == []
+
+
+def test_the_signs_of_the_cycleways_beside_a_road(tmp_path):
+    ONLY, ON_FOOT = "regulatory--bicycles-only--g1", "regulatory--pedestrians-only--g1"
+    rows = [
+        (1, SHARED, "2019-05-01", 8.0001, 52.001),
+        (2, ONLY, "2026-05-01", 8.0002, 52.004),  # 7 m from the first one, and newer
+        (3, ONLY, "2026-06-01", 8.0003, 52.002),  # 14 m, that is another way
+        (4, ON_FOOT, "2026-06-01", 8.0001, 52.003),  # beside a blue sign it does not count
+        (5, SHARED, "2015-05-01", 7.9999, 52.001),  # too old
+        (6, ON_FOOT, "2026-06-01", 9.0001, 52.003),
+        (7, FREE, "2026-06-01", 9.0001, 52.003),  # belongs to some side street
+    ]
+    write_signs(tmp_path, rows)
+
+    def at(lon):
+        line = {"type": "LineString", "coordinates": [[lon, 52.0], [lon, 52.0046]]}
+        return {"towards": 0, "elements": [cycleway()], "geometry": line}
+
+    two, on_foot, none = road(cycleways=[at(8.0001), at(7.9999)]), road(cycleways=[at(9.0001)]), road(cycleways=[at(7)])
+    signs = evidence.read_signs(tmp_path, date(2026, 12, 21), evidence.ON_ROUTES_WITHIN_YEARS)
+    assert evidence.add_signs_to_cycleways([two, on_foot, none], signs) == 1
+    assert [(s["number"], s["id"], s["cycleway"], s["metres"]) for s in two["signs"]] == [
+        ("237", "2", 0, 7),
+        ("240", "1", 0, 0),
+    ]
+    assert two["look_at"] == [] and on_foot["signs"] == [] and none["signs"] == none["look_at"] == []
+    assert [(s["number"], s["id"]) for s in on_foot["look_at"]] == [("239", "6")]
+    # Where the cycleway is missing on the map, "except bicycles" says what the footway there is.
+    missing = stretch(cycleways=[at(9.0001)])
+    assert evidence.add_signs_to_cycleways([missing], signs) == 0
+    assert [s["number"] for s in missing["look_at"]] == ["1022-10", "239"]
+
+
+def test_coverage_of_a_farm_track(tmp_path):
+    file = tmp_path / "coverage.csv"
+    file.write_text("osm_id,mapillary_coverage\n7,regular\n592722236,pano\n1,pano\n")
+    [e] = track()["elements"]
+    whole, part, none = track(), track(elements=[e | {"metres": 100.0}, e | {"id": 7, "metres": 300.0}]), track()
+    none["entrances"] = [door | {"from": [5]} for door in none["entrances"]]
+    assert evidence.add_coverage([whole, part, none], file) == 2
+    assert (whole["covered"], part["covered"], none["covered"]) == (0, 0.75, 0) and not part["pano"]
+    # The entrance from a road with images comes first, and the maps open there.
+    assert [door["covered"] for door in whole["entrances"]] == ["pano", None]
+    assert (whole["lon"], whole["lat"]) == (8.3366, 48.9889)

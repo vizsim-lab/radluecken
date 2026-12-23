@@ -32,6 +32,7 @@ WORTH_DAYS = 730  # a good distance makes up for this much age
 SIGN_AT_GATE_M = 25.0
 VOTES = 3  # images of a sign that are asked whether a plate hangs below it
 MOTORWAY_M = 15.0  # from the middle of a carriageway, with some metres the position is off
+ENTRANCES, SHOWN = 6, 3  # so many entrances of a farm track are looked at, so many images shown
 
 DAY = 86_400_000  # captured_at is in milliseconds
 
@@ -55,6 +56,10 @@ def add_images(records, token: str, workers: int = 8) -> int:
 
         if record.get("gates"):
             return _of_oneway(record, of_one, around, mapillary.plate_below)
+        if record.get("entrances"):
+            return _of_track(record, of_one, around)
+        if record.get("cycleways"):
+            return _of_cycleways(record, of_one, around)
         return _of_gap(record, of_one, around)
 
     with ThreadPoolExecutor(workers) as pool:
@@ -94,6 +99,57 @@ def _of_oneway(record, of_sign, around, plate_below) -> list:
         return [_entry(image, "street")] if image else []
     # A plate for bicycles says it all, a sign with some plate comes next.
     return sorted(out, key=lambda i: (i["sign"] not in PLATES, not i.get("below"), i["sign"] is None))
+
+
+def _of_track(record, of_sign, around) -> list:
+    """Of every entrance one image: of a sign that was detected there, else one that looks in. And one
+    of a sign further in."""
+
+    def of_signs_at(entrance):
+        for sign in _signs(record):
+            images = of_sign.get(sign["id"]) or [] if sign["entrance"] == entrance else []
+            image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
+            if image:
+                return image, sign["number"]
+        return None, None
+
+    out = []
+    for k, door in enumerate(record["entrances"][:ENTRANCES]):
+        image, sign = of_signs_at(k)
+        lon, lat = door["lon"], door["lat"]
+        image = image or best(around(lon, lat), lon, lat, [door["into"]], within=40, detected=False)
+        if image:
+            out.append(_entry(image, "entrance", sign) | {"entrance": k})
+    image, sign = of_signs_at(None)
+    if image:
+        out.append(_entry(image, "way", sign))
+    # The newest first, and before those the ones with a sign. One image may show the signs of both.
+    out.sort(key=lambda i: i["date"], reverse=True)
+    out.sort(key=lambda i: i["sign"] is None)
+    once = {}
+    for image in out:
+        once.setdefault(image["id"], image)
+    return list(once.values())[:SHOWN]
+
+
+def _of_cycleways(record, of_sign, around) -> list:
+    """Of every cycleway beside a road, or of the place where it is missing, one image of a sign there.
+    Without any, one that looks at the first."""
+    out = {}
+    for k in range(len(record["cycleways"])):
+        for sign in _signs(record):
+            images = of_sign.get(sign["id"]) or [] if sign["cycleway"] == k else []
+            image = best(images, sign["lon"], sign["lat"]) or max(images, key=_age, default=None)
+            if image:
+                out.setdefault(image["id"], _entry(image, "cycleway", sign["number"]) | {"cycleway": k})
+                break
+    line = shape(record["cycleways"][0]["geometry"])
+    for share in () if out else (0.5, 0.0, 1.0):
+        lon, lat = line.interpolate(share, normalized=True).coords[0]
+        image = best(around(lon, lat), lon, lat, detected=False)
+        if image:
+            return [_entry(image, "road")]
+    return list(out.values())
 
 
 # Below "no entry" and the oneway sign: open to bicycles.

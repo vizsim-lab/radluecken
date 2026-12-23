@@ -39,6 +39,16 @@ def main(argv=None) -> int:
     p.add_argument("--out", type=Path, default=paths.OUT / "boxes")
     p.set_defaults(run=run)
 
+    for name, what in (
+        ("farm-tracks", "search for cycle routes on farm tracks that are closed to bicycles"),
+        ("sidepaths", "search for cycle routes on roads that are closed because of the cycleway beside them"),
+        ("missing-cycleways", "search for cycle routes on roads whose separate cycleway is not on the map"),
+    ):
+        p = commands.add_parser(name, help=what)
+        p.add_argument("--known", type=Path, help="findings.json of the gaps: what they ask about is left out")
+        p.add_argument("--out", type=Path, default=paths.OUT / f"{name.replace('-', '_')}.json", help="for tasks")
+        p.set_defaults(run=on_routes)
+
     p = commands.add_parser("tasks", help="write the task files from what was found")
     p.add_argument("--boxes", type=Path, default=paths.OUT / "boxes")
     p.add_argument("--out", type=Path, default=paths.OUT)
@@ -60,7 +70,7 @@ def main(argv=None) -> int:
         p.set_defaults(run=upload if name == "upload" else publish)
 
     p = commands.add_parser("website", help="build the website from the findings and the tasks on MapRoulette")
-    p.add_argument("--findings", type=Path, default=paths.OUT / "findings.json")
+    p.add_argument("--findings", type=Path, nargs="+", help="other files than those of all campaigns in data/out")
     p.add_argument("--out", type=Path, default=paths.DATA / "website")
     p.add_argument("--offline", action="store_true", help="do not ask MapRoulette, so no spot links to its task")
     p.set_defaults(run=website_)
@@ -142,13 +152,36 @@ def _bounds(area):
     return min(lon), min(lat), max(lon), max(lat)
 
 
+# --- farm-tracks, sidepaths and missing-cycleways ---------------------------
+
+
+def on_routes(args):
+    from radluecken import cycle_routes, findings, missing_cycleways, regions, sidepaths
+
+    search = {
+        "farm-tracks": cycle_routes.farm_tracks,
+        "sidepaths": sidepaths.search,
+        "missing-cycleways": missing_cycleways.search,
+    }[args.command]
+    osm, known, work = regions.Osm(paths.OSM), set(), paths.WORK / args.command
+    if args.known:
+        others = json.loads(args.known.read_text(encoding="utf-8"))["records"]
+        known = {e["id"] for r in others if r["campaign"] == "gaps" for e in r["elements"] if e["type"] == "way"}
+    records, dropped = search(osm, work, regions.boundary(paths.BOUNDARY, inside_m=0), known)
+    findings.name_places(records, regions.read_places(osm, work))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps({"dropped": dropped, "records": records}, ensure_ascii=False), encoding="utf-8")
+    print(f"{args.out}: {len(records)} {args.command}; no record for {dropped}")
+    return 0
+
+
 # --- tasks ------------------------------------------------------------------
 
 
 def tasks_(args):
     from datetime import date
 
-    from radluecken import evidence, images, search, tasks
+    from radluecken import cycle_routes, evidence, images, regions, search, tasks
 
     if args.findings:
         about = json.loads(args.findings.read_text(encoding="utf-8"))
@@ -158,22 +191,44 @@ def tasks_(args):
     if not records:
         print(f"no findings in {args.boxes} (radluecken run)")
         return 1
+    of_tracks = [r for r in records if r["campaign"] == "farm_tracks"]
+    beside_roads = {
+        "at the cycleways beside {} of {} roads": [r for r in records if r["campaign"] == "sidepaths"],
+        "beside {} of {} roads without their cycleway": [r for r in records if r["campaign"] == "missing_cycleways"],
+    }
+    others = [r for r in records if r["campaign"] in ("gaps", "oneways")]
+    if of_tracks and paths.COVERAGE.exists():
+        n = evidence.add_coverage(of_tracks, paths.COVERAGE)
+        print(f"Mapillary covers {n} of {len(of_tracks)} farm tracks or a road they begin at")
     if any(paths.SIGNS.glob("*.parquet")):
-        n = evidence.add_signs(records, evidence.read_signs(paths.SIGNS, date.fromisoformat(records[0]["as_of"])))
-        print(f"traffic signs for bicycles at {n} of {len(records)} findings")
+        today = date.fromisoformat(records[0]["as_of"])
+        if others:
+            n = evidence.add_signs(others, evidence.read_signs(paths.SIGNS, today))
+            print(f"traffic signs for bicycles at {n} of {len(others)} findings")
+        if of_tracks or any(beside_roads.values()):
+            signs = evidence.read_signs(paths.SIGNS, today, evidence.ON_ROUTES_WITHIN_YEARS)
+        if of_tracks:
+            print(f"a sign that decides at {evidence.add_signs_to_tracks(of_tracks, signs)} of them")
+        for where, some in beside_roads.items():
+            if some:
+                print("a blue sign", where.format(evidence.add_signs_to_cycleways(some, signs), len(some)))
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
         try:
             print(f"images for {images.add_images(records, token)} of {len(records)} findings")
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
+    asked = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
+    routed = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
+    if routed and paths.OSM.exists():  # else they keep the ones they have
+        cycle_routes.add_surroundings(routed, regions.Osm(paths.OSM), paths.WORK / "surroundings")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "findings.json").write_text(
         json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"
     )
-    for campaign in CAMPAIGNS:
+    for campaign in dict.fromkeys(r["campaign"] for r in records):
         wanted = [r for r in records if r["campaign"] == campaign]
-        features = [tasks.feature(r) for r in wanted if not tasks.answered(r)]
+        features = [tasks.feature(r) for r in asked if r["campaign"] == campaign]
         errors = tasks.check(features)
         if errors:
             raise RuntimeError("\n".join(errors[:20]))
@@ -181,7 +236,8 @@ def tasks_(args):
         tasks.write(features, file)
         print(f"{file}: {_summary(features)}")
         if len(features) < len(wanted):
-            print(f"  no task for {len(wanted) - len(features)} more: “no entry” without a plate for bicycles")
+            why = "no sign known" if campaign == "farm_tracks" else "“no entry” without a plate for bicycles"
+            print(f"  no task for {len(wanted) - len(features)} more: {why}")
     return 0
 
 
@@ -216,7 +272,8 @@ def upload(args):
     from radluecken import maproulette, tasks
 
     settings = CAMPAIGNS[args.campaign]
-    features = tasks.read(args.file or paths.OUT / f"tasks_{args.campaign}.ndjson")
+    folder = paths.ROUTES / args.campaign
+    features = tasks.read(args.file or (folder if folder.is_dir() else paths.OUT) / f"tasks_{args.campaign}.ndjson")
     errors = tasks.check(features)
     if errors or not features:
         print("\n".join(errors[:20]) or "no tasks in the file")
@@ -277,13 +334,17 @@ def website_(args):
 
     from radluecken import website
 
-    records = json.loads(args.findings.read_text(encoding="utf-8"))["records"]
+    files = args.findings or [paths.OUT / "findings.json", *sorted(paths.ROUTES.glob("*/findings.json"))]
+    records = [r for file in files for r in json.loads(file.read_text(encoding="utf-8"))["records"]]
     states = None
     if not args.offline:
         states = {}
-        for settings in CAMPAIGNS.values():
-            if settings.challenge:
-                states |= website.ask_maproulette(settings.challenge)
+        for campaign, settings in CAMPAIGNS.items():
+            found = website.ask_maproulette(settings.challenge) if settings.challenge else None
+            if found is None:
+                print(f"{campaign}: no public challenge, so not on the page")
+            else:
+                states[campaign] = found
     spots = website.build(records, args.out, states, None if args.offline else datetime.now(UTC).date())
     settled = sum(s["state"] != "open" for s in spots)
     print(f"{args.out}: {len(spots)} of {len(records)} spots, {settled} of them settled")
