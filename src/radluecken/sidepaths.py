@@ -9,7 +9,6 @@ record names what has to go into the route.
 from __future__ import annotations
 
 import heapq
-import json
 import math
 import re
 from collections import Counter, defaultdict
@@ -22,8 +21,8 @@ import numpy as np
 import shapely
 
 from radluecken import findings, regions, rules
-from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, read_ways, verdict
-from radluecken.findings import SHOWN_TAGS, TO_DEGREES
+from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, read_ways, verdict, ways_around
+from radluecken.findings import SHOWN_TAGS
 
 KIND = "on_road"
 REACH_M = 40.0  # from the road to its cycleway
@@ -48,7 +47,7 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
     closed = read_ways(file, lambda t, ref: "highway" in t and ref in routes.on and _closed(t, routes.on[ref]))
     if not len(closed.ref):
         return [], {}
-    roads = Roads(surroundings(osm, work, closed.lines, REACH_M), routes)
+    roads = Roads(ways_around(osm, work, closed.lines, REACH_M), routes)
     true = {k: np.memmap(osm.ids / f"{k}.idx", np.int64, "r") for k in ("way", "relation")}
     records, dropped = [], Counter()
     chains, dropped["ring"] = roads.chains()
@@ -89,18 +88,6 @@ def _closed(tags, on) -> bool:
     """Whether use_sidepath closes a road, and it is open in no direction that a route takes."""
     why = _directions(tags, on).values()
     return rules.USE_SIDEPATH in why and rules.OPEN not in why
-
-
-def surroundings(osm: regions.Osm, work: Path, lines, reach: float) -> Ways:
-    """All ways within `reach` metres of these roads."""
-    area, cut, file = work / "area.geojson", work / "beside-plain.osm.pbf", work / "beside.osm.pbf"
-    around = shapely.union_all(shapely.simplify(shapely.buffer(lines, reach + 5, quad_segs=2), 2))
-    around = shapely.transform(shapely.segmentize(around, 500), TO_DEGREES.transform, interleaved=False)
-    shape = {"type": "Feature", "properties": {}, "geometry": json.loads(shapely.to_geojson(around))}
-    area.write_text(json.dumps(shape))
-    regions._osmium("extract", "--overwrite", "-s", "complete_ways", "-p", area, "-o", cut, osm.file)
-    regions._osmium("add-locations-to-ways", "--overwrite", "-f", "pbf,locations_on_ways=true", "-o", file, cut)
-    return read_ways(file, lambda t, _: "highway" in t)
 
 
 # --- What the tags say ------------------------------------------------------

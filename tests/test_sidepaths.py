@@ -234,7 +234,8 @@ def test_from_the_map_to_the_task_file(world, tmp_path, monkeypatch, capsys):
     write_signs(paths.SIGNS, [(1, "regulatory--bicycles-only--g1", "2019-05-01", *degrees(12, 30))])
     found, out = tmp_path / "found.json", tmp_path / "out"
     assert cli.main(["sidepaths", "--out", str(found)]) == 0
-    assert {r["place"] for r in json.loads(found.read_text())["records"]} == {"Musterdorf"}
+    records = json.loads(found.read_text())["records"]
+    assert {r["place"] for r in records} == {"Musterdorf"} and all(r["around"]["ways"] for r in records)
     assert cli.main(["tasks", "--findings", str(found), "--out", str(out), "--no-images"]) == 0
     made = [json.loads(line) for line in (out / "tasks_sidepaths.ndjson").read_text().splitlines()]
     tasks = {task["id"]: task["properties"] for task in made}

@@ -169,6 +169,7 @@ def on_routes(args):
         known = {e["id"] for r in others if r["campaign"] == "gaps" for e in r["elements"] if e["type"] == "way"}
     records, dropped = search(osm, work, regions.boundary(paths.BOUNDARY, inside_m=0), known)
     findings.name_places(records, regions.read_places(osm, work))
+    cycle_routes.add_surroundings(records, osm, work)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"dropped": dropped, "records": records}, ensure_ascii=False), encoding="utf-8")
     print(f"{args.out}: {len(records)} {args.command}; no record for {dropped}")

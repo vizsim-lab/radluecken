@@ -96,8 +96,9 @@ def search_box(box, pbf: Path, ids, rides, area, places, as_of: date, min_rides:
         records, dropped["no detour in Valhalla"] = verify.confirm(records, verify.Valhalla(pbf, tiles))
         shutil.rmtree(tiles, ignore_errors=True)
     findings.name_places(records, places)
+    near = findings.ways_of(net)
     for record in records:
-        record["around"] = findings.surroundings(record, net)
+        record["around"] = findings.surroundings(record, near)
         record["motorways"] = findings.motorways(record, net)
     return {
         "box": box.key,

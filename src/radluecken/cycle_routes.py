@@ -7,6 +7,7 @@ So a record says where one gets onto these ways: there hangs the sign.
 
 from __future__ import annotations
 
+import json
 import math
 from array import array
 from collections import Counter, defaultdict
@@ -30,6 +31,8 @@ KEEP = frozenset(k for k in rules.KEYS if not k.startswith("_")) | frozenset(
 STREETS = frozenset("trunk primary secondary tertiary unclassified residential living_street".split())
 SIGN_M = 10.0  # behind the node where one turns in: about there the sign stands
 NETWORKS = ("icn", "ncn", "rcn", "lcn")  # the long routes are named first
+# The sketch on the website: half its height at most, and how much wider it is than high.
+SKETCH_M, OF_TRACKS_M, WIDE = 200.0, 400.0, 1.6
 
 # --- Reading ----------------------------------------------------------------
 
@@ -101,6 +104,34 @@ def read_ways(path: Path, wanted, cells: set | None = None) -> Ways:
     x, y = TO_METRES.transform(np.array(lon), np.array(lat)) if len(lon) else (np.empty(0), np.empty(0))
     refs, edited, offs, nodes = (np.array(a, np.int64) for a in (refs, edited, offs, nodes))
     return Ways(refs, tags, edited, offs, nodes, x, y)
+
+
+def ways_around(osm: regions.Osm, work: Path, shapes, reach: float) -> Ways:
+    """All ways within `reach` metres of these lines or areas."""
+    area, cut, file = work / "area.geojson", work / "beside-plain.osm.pbf", work / "beside.osm.pbf"
+    around = shapely.union_all(shapely.simplify(shapely.buffer(shapes, reach + 5, quad_segs=2), 2))
+    around = shapely.transform(shapely.segmentize(around, 500), TO_DEGREES.transform, interleaved=False)
+    shape = {"type": "Feature", "properties": {}, "geometry": json.loads(shapely.to_geojson(around))}
+    area.write_text(json.dumps(shape))
+    regions._osmium("extract", "--overwrite", "-s", "complete_ways", "-p", area, "-o", cut, osm.file)
+    regions._osmium("add-locations-to-ways", "--overwrite", "-f", "pbf,locations_on_ways=true", "-o", file, cut)
+    return read_ways(file, lambda t, _: "highway" in t)
+
+
+def add_surroundings(records, osm: regions.Osm, work: Path) -> None:
+    """The ways around every spot, for its sketch on the website."""
+    if not records:
+        return
+    most = [OF_TRACKS_M if r["campaign"] == "farm_tracks" else SKETCH_M for r in records]
+    ways = ways_around(osm, work, [findings.window(r, m, WIDE)[1] for r, m in zip(records, most)], 0)
+    tree = shapely.STRtree(ways.lines)
+
+    def near(box):
+        for i in tree.query(box, predicate="intersects").tolist():
+            yield ways.lines[i], ways.tags[i], rules.OPEN in verdict(ways.tags[i])
+
+    for record, most_m in zip(records, most):
+        record["around"] = findings.surroundings(record, near, most_m, WIDE)
 
 
 def read_routes_file(osm: regions.Osm, work: Path) -> Path:

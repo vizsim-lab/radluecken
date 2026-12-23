@@ -21,9 +21,18 @@ import shapely
 from shapely.ops import substring
 
 from radluecken import classify, findings, regions, rules
-from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, read_ways, relations_of, verdict
+from radluecken.cycle_routes import (
+    Routes,
+    Ways,
+    in_a_row,
+    read_routes_file,
+    read_ways,
+    relations_of,
+    verdict,
+    ways_around,
+)
 from radluecken.findings import SHOWN_TAGS
-from radluecken.sidepaths import Net, Roads, signposted, surroundings
+from radluecken.sidepaths import Net, Roads, signposted
 
 # What is there instead.
 NOTHING, PATH, CLOSED = "no_cycleway", "path_without_bicycle", "footway_closed_to_bicycles"
@@ -282,7 +291,7 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
     asking = read_ways(file, lambda t, ref: ref in routes.on and asks(t))
     if not len(asking.ref):
         return [], {}
-    ways = surroundings(osm, work, asking.lines, FAR_M)
+    ways = ways_around(osm, work, asking.lines, FAR_M)
     roads = [i for i, t in enumerate(ways.tags) if int(ways.ref[i]) in routes.on and asks(t)]
     true = {k: np.memmap(osm.ids / f"{k}.idx", np.int64, "r") for k in ("way", "relation")}
     beside, around, gaps, dropped = Beside(ways, roads), Roads(ways, routes), [], Counter()
