@@ -17,7 +17,7 @@ The name of each one leads to its page: examples, how a spot is found, what was 
 | [**Oneway streets**](docs/oneways.md) | May bicycles go against the direction? | 766 | [57656](https://maproulette.org/challenge/57656) |
 | [**Closed farm tracks**](docs/farm-tracks.md) | Does the sign close them to bicycles, too? | 142 | [57661](https://maproulette.org/challenge/57661) |
 | [**Route beside the cycleway**](docs/sidepaths.md) | Does the cycle route belong on the cycleway? | 681 | [57662](https://maproulette.org/challenge/57662), unlisted |
-| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | not yet |
+| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | [57667](https://maproulette.org/challenge/57667), unlisted |
 
 The first two start from rides: STADTRADELN (project MOVEBIS, TU Dresden), counted per street segment and direction. The other three compare the signed cycle routes in OSM with the tags of their ways. All of them use a fresh Geofabrik extract, and the traffic signs and images of Mapillary as evidence. Every changeset carries the hashtag of its campaign, so one can see what came of it.
 
@@ -37,7 +37,7 @@ Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to images instead of the Mapillary map: the newest one on which a sign close by was detected that decides the question, else one that looks at the spot. `samples.jpg` and `signs.jpg` beside the task files show some of the choice, to judge it by eye. Spots without an image are marked as “only with local knowledge” and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 
-Names, texts and hashtags of the challenges are in [`campaigns.py`](src/radluecken/campaigns.py). MapRoulette creates a challenge in the home project of the token's owner. On the website it can be moved to another one, and later uploads still find it. The project name of the home project has to stay `Home_<OSM id>`, else nothing new can be created. Its display name is free.
+Names, texts and hashtags of the challenges are in [`campaigns.py`](src/radluecken/campaigns.py). MapRoulette creates a challenge in the home project of the token's owner. On the website it can be moved to another one, and later uploads still find it. The project name of the home project has to stay `Home_<OSM id>`. If it was changed, nothing new can be created until the next sign-in on the website, which makes a new home project. The display name is free.
 
 ## Run it locally
 

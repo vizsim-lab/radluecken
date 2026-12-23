@@ -101,7 +101,7 @@ class Client:
             return self._call("POST", "/challenges", json=_body(settings) | {"metadata": {MARK: campaign}}).json()
         except ApiError as e:
             if e.status == 500:
-                e.add_note("The home project has to be named Home_<OSM id>. If that was changed, set it back.")
+                e.add_note("No project named Home_<OSM id>? Signing in to the website once more makes a new one.")
             raise
 
     def update(self, number: int, settings: Campaign) -> dict:

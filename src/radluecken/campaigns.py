@@ -154,5 +154,6 @@ Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](h
         hashtag="#missing-cycleway_cycle-routes",
         changeset_source="Mapillary; aerial imagery; local knowledge",
         info_url="https://github.com/vizsim-lab/radluecken",
+        challenge=57667,
     ),
 }
