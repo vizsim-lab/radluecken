@@ -361,7 +361,9 @@ def _record(roads: Roads, gap: Gap, true, as_of) -> dict:
 
     cycleways = []
     for side, found in sorted(gap.sides.items()):
-        supposed = shapely.offset_curve(joined(_lines(ways, row, found.part)), AWAY_M if side == LEFT else -AWAY_M)
+        road = joined(_lines(ways, row, found.part))
+        supposed = shapely.offset_curve(road, AWAY_M if side == LEFT else -AWAY_M)
+        supposed = road if supposed.is_empty else supposed  # inside a small loop there is no room
         ends = shapely.get_coordinates(supposed)[[0, -1]]
         metres = row.metres[found.part]
         x, y = (row.u[found.part] * metres[:, None]).sum(0) / metres.sum()

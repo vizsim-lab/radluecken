@@ -175,6 +175,14 @@ def test_which_roads_are_looked_at(world):
     assert find(world, known={street}) == ([], {"in another campaign": 1})
 
 
+def test_inside_a_hairpin_there_is_no_room(world):
+    hairpin = [(0, 0), (0, 60), (4, 60), (4, 0)]
+    route(world, [road(world, hairpin)])
+    [way] = the_one(world)["cycleways"]
+    line = way["geometry"]["coordinates"]
+    assert len(line) == 4 and line[1] == pytest.approx(degrees(*hairpin[1]), abs=1e-6)  # so it is the road itself
+
+
 def test_from_the_map_to_the_task_file(world, tmp_path, monkeypatch, capsys):
     """The commands as the workflow calls them."""
     streets = [road(world, [(x, 0), (x, 400)]) for x in (0, 1000)]
