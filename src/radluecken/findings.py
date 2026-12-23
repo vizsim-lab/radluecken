@@ -314,25 +314,25 @@ _NARROW = frozenset(
 )
 
 
-def _per_degree(record) -> np.ndarray:
-    """Metres per degree east and north at the main spot of a finding."""
-    return 111_320 * np.array([np.cos(np.radians(record["lat"])), 1.0])
+def _per_degree(lat: float) -> np.ndarray:
+    """Metres per degree east and north."""
+    return 111_320 * np.array([np.cos(np.radians(lat)), 1.0])
 
 
-def window(record, most_m: float = 300.0, wide: float = 1.0, whole: bool = False):
-    """What the sketch of a finding shows, with north up: its middle in metres from the main spot, half its
-    height, and its metric outline, `wide` times as wide as high.
+def window(geometry, spot, most_m: float = 300.0, wide: float = 1.0, whole: bool = False):
+    """What the sketch of a finding shows, with north up: its middle in degrees, half its height in metres,
+    and its metric outline, `wide` times as wide as high.
 
-    The main spot is in the middle, or with `whole` the middle of the finding if all of it fits in then.
+    `spot` is in the middle, or with `whole` the middle of the geometry if all of it fits in then.
     """
-    here, scale = np.array([record["lon"], record["lat"]]), _per_degree(record)
-    points = (_points(record["geometry"]) - here) * scale
+    middle, scale = np.array(spot, float), _per_degree(spot[1])
+    points = (np.array(_points(geometry)) - middle) * scale
     low, high = points.min(0), points.max(0)
-    middle, reach = np.zeros(2), np.abs(points).max() + 50
+    reach = np.abs(points).max() + 50
     if whole and (needed := (high - low).max() / 2 + 50) <= most_m:
-        middle, reach = (low + high) / 2, needed
+        middle, reach = middle + (low + high) / 2 / scale, needed
     half = float(np.clip(reach, 110, most_m))
-    corners = here + (middle + half * np.array([(-wide, -1), (wide, -1), (wide, 1), (-wide, 1)])) / scale
+    corners = middle + half * np.array([(-wide, -1), (wide, -1), (wide, 1), (-wide, 1)]) / scale
     return middle, half, shapely.Polygon(np.stack(TO_METRES.transform(*corners.T), 1))
 
 
@@ -346,25 +346,24 @@ def ways_of(net: Network):
     return near
 
 
-def surroundings(record, near, shown=None) -> dict:
-    """The ways around a finding for the sketch on the website, in whole metres from its main spot.
+def surroundings(shown, near) -> dict:
+    """The ways for the sketch of a finding on the website, in whole metres from its middle ("at").
 
-    `near(area)` gives (line, tags, whether a router may ride there) of the ways in a metric area, `shown`
-    is a `window`. One list per piece of way: width (2 main road, 1 street, 0 path), 1 where a router may
+    `shown` is a `window`, `near(area)` gives (line, tags, whether a router may ride there) of the ways in
+    a metric area. One list per piece of way: width (2 main road, 1 street, 0 path), 1 where a router may
     ride, then x, y, x, y, ...
     """
-    here, scale = (record["lon"], record["lat"]), _per_degree(record)
-    middle, half, area = shown or window(record)
-    ways = []
+    middle, half, area = shown
+    scale, ways = _per_degree(middle[1]), []
     for line, tags, opened in near(area):
         width = 2 if tags.get("highway") in _WIDE else 0 if tags.get("highway") in _NARROW else 1
         cut = shapely.intersection(line, area)
         for part in getattr(cut, "geoms", [cut]):
             if part.geom_type == "LineString" and not part.is_empty:
                 degrees = np.stack(TO_DEGREES.transform(*shapely.get_coordinates(part).T), 1)
-                metres = np.round((degrees - here) * scale).astype(int)
+                metres = np.round((degrees - middle) * scale).astype(int)
                 ways.append([width, int(opened), *metres.ravel().tolist()])
-    return {"middle": [round(float(m)) for m in middle], "half": round(half), "ways": ways}
+    return {"at": [round(v, 7) for v in middle.tolist()], "half": round(half), "ways": ways}
 
 
 def motorways(record, net: Network, within_m: float = 60.0) -> list:

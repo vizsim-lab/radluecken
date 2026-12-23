@@ -250,7 +250,8 @@ def test_the_surroundings_say_where_a_router_may_ride(street):
     street.way([(480, 0), (520, 0)], highway="footway")
     net = street.net()
     [record] = findings.from_gaps(gaps.find(net, street.rides())[0], net, TODAY)[0]
-    around = findings.surroundings(record, findings.ways_of(net))
+    shown = findings.window(record["geometry"], (record["lon"], record["lat"]))
+    around = findings.surroundings(shown, findings.ways_of(net))
     assert around["half"] == 110
     footways = [w for w in around["ways"] if w[0] == 0]
     assert len(footways) == 1 and footways[0][1] == 0  # narrow and closed

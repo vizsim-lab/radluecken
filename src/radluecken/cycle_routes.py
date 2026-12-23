@@ -119,11 +119,17 @@ def ways_around(osm: regions.Osm, work: Path, shapes, reach: float) -> Ways:
 
 
 def add_surroundings(records, osm: regions.Osm, work: Path) -> None:
-    """The ways around every spot, for its sketch on the website."""
+    """The ways around every spot, for its sketch on the website. A farm track that is too long for it is
+    shown where the sign hangs."""
     if not records:
         return
-    most = {"farm_tracks": OF_TRACKS_M}
-    shown = [findings.window(r, most.get(r["campaign"], SKETCH_M), WIDE, whole=True) for r in records]
+    work.mkdir(parents=True, exist_ok=True)
+    shown = []
+    for r in records:
+        of_track = r["campaign"] == "farm_tracks"
+        sign = next(iter(r.get("signs") or r.get("look_at") or []), None) if of_track else None
+        spot, most_m = sign or r, OF_TRACKS_M if of_track else SKETCH_M
+        shown.append(findings.window(r["geometry"], (spot["lon"], spot["lat"]), most_m, WIDE, whole=True))
     ways = ways_around(osm, work, [area for _, _, area in shown], 0)
     tree = shapely.STRtree(ways.lines)
 
@@ -132,7 +138,7 @@ def add_surroundings(records, osm: regions.Osm, work: Path) -> None:
             yield ways.lines[i], ways.tags[i], rules.OPEN in verdict(ways.tags[i])
 
     for record, window in zip(records, shown):
-        record["around"] = findings.surroundings(record, near, window)
+        record["around"] = findings.surroundings(window, near)
 
 
 def read_routes_file(osm: regions.Osm, work: Path) -> Path:

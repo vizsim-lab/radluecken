@@ -128,26 +128,32 @@ def test_a_ring_and_a_very_short_way(village):
     assert doors(by_id[f"way/{short}@access"]) == [(395, 0, 90), (395, 0, 270)]  # half way, from both ends
 
 
+def sketch(village, **sign):
+    [record], _ = find(village)
+    record |= sign
+    cycle_routes.add_surroundings([record], regions.Osm(village.folder / "osm"), village.folder / "sketch")
+    return record["around"]
+
+
 def test_the_sketch_shows_the_ways_around_a_track(village):
     route(village, [track(village, [(0, 0), (300, 0)])])
     village.way([(-400, 380), (400, 380)], highway="primary")  # north of what the sketch shows
-    records, _ = find(village)
-    cycle_routes.add_surroundings(records, regions.Osm(village.folder / "osm"), village.folder / "work")
-    around = records[0]["around"]
-    assert around["half"] == pytest.approx(200, abs=2)  # half of the track and 50 m more, so all of it is there
-    assert around["middle"] == pytest.approx([140, 0], abs=20)
+    around = sketch(village)
+    assert around["at"] == pytest.approx(degrees(150, 0), abs=1e-5)  # the middle of the track, so all of it fits in
+    assert around["half"] == pytest.approx(200, abs=2)
     way, west, east = sorted(around["ways"], key=lambda way: (way[0], way[2]))
     assert way[:2] == [0, 0] and west[:2] == east[:2] == [1, 1]  # a path that is closed, two open streets
-    # In metres from the sign. This far east the grid leans by 3 degrees.
-    assert way[2:] == pytest.approx([-10, 0, 290, 0], abs=20)
-    assert west[2::2] == pytest.approx([-10] * 3, abs=20) and east[2::2] == pytest.approx([390] * 3, abs=20)
+    # In metres from the middle. This far east the grid leans by 3 degrees.
+    assert way[2:] == pytest.approx([-150, 0, 150, 0], abs=12)
+    assert west[2::2] == pytest.approx([-150] * 3, abs=12) and east[2::2] == pytest.approx([250] * 3, abs=12)
 
 
-def test_a_track_too_long_for_the_sketch_is_shown_where_it_begins(village):
+def test_a_track_too_long_for_the_sketch_is_shown_where_the_sign_hangs(village):
     route(village, [track(village, [(0, 0), (3000, 0)])])
-    records, _ = find(village)
-    cycle_routes.add_surroundings(records, regions.Osm(village.folder / "osm"), village.folder / "work")
-    assert (records[0]["around"]["middle"], records[0]["around"]["half"]) == ([0, 0], 400)
+    there = dict(zip(("lon", "lat"), degrees(2990, 5)))
+    assert sketch(village)["at"] == pytest.approx(degrees(10, 0), abs=1e-5)  # nothing known: the first entrance
+    around = sketch(village, look_at=[there])
+    assert (around["at"], around["half"]) == (pytest.approx(degrees(2990, 5), abs=1e-6), 400)
 
 
 TRACKS = {-500: {"traffic_sign": "DE:260,1026-36"}, 0: {}, 500: {}}
@@ -168,8 +174,7 @@ def test_from_the_map_to_the_task_file(tmp_path, monkeypatch, capsys):
     write_signs(paths.SIGNS, [(1, "regulatory--road-closed-to-vehicles--g3", "2019-05-01", *degrees(12, 3))])
     found, out = tmp_path / "found.json", tmp_path / "out"
     assert cli.main(["farm-tracks", "--out", str(found)]) == 0
-    records = json.loads(found.read_text())["records"]
-    assert {r["place"] for r in records} == {"Musterdorf"} and all(r["around"]["ways"] for r in records)
+    assert {r["place"] for r in json.loads(found.read_text())["records"]} == {"Musterdorf"}
     assert cli.main(["tasks", "--findings", str(found), "--out", str(out), "--no-images"]) == 0
     made = [json.loads(line) for line in (out / "tasks_farm_tracks.ndjson").read_text().splitlines()]
     tasks = {task["id"]: task["properties"] for task in made}
@@ -178,3 +183,5 @@ def test_from_the_map_to_the_task_file(tmp_path, monkeypatch, capsys):
     assert tasks[f"way/{seen}@access"]["mr:priority"] == "medium"
     assert (tasks[f"way/{seen}@access"]["signs"], tasks[f"way/{seen}@access"]["covered"]) == ("250", "pano")
     assert "no task for 1 more: no sign known" in capsys.readouterr().out
+    kept = json.loads((out / "findings.json").read_text())["records"]
+    assert {r["id"] for r in kept if r.get("around")} == set(tasks)  # for the website, only of what is a task

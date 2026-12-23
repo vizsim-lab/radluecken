@@ -169,7 +169,6 @@ def on_routes(args):
         known = {e["id"] for r in others if r["campaign"] == "gaps" for e in r["elements"] if e["type"] == "way"}
     records, dropped = search(osm, work, regions.boundary(paths.BOUNDARY, inside_m=0), known)
     findings.name_places(records, regions.read_places(osm, work))
-    cycle_routes.add_surroundings(records, osm, work)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"dropped": dropped, "records": records}, ensure_ascii=False), encoding="utf-8")
     print(f"{args.out}: {len(records)} {args.command}; no record for {dropped}")
@@ -182,7 +181,7 @@ def on_routes(args):
 def tasks_(args):
     from datetime import date
 
-    from radluecken import evidence, images, search, tasks
+    from radluecken import cycle_routes, evidence, images, regions, search, tasks
 
     if args.findings:
         about = json.loads(args.findings.read_text(encoding="utf-8"))
@@ -219,13 +218,17 @@ def tasks_(args):
             print(f"images for {images.add_images(records, token)} of {len(records)} findings")
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
+    asked = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
+    on_routes = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
+    if on_routes and paths.OSM.exists():  # else they keep the ones they have
+        cycle_routes.add_surroundings(on_routes, regions.Osm(paths.OSM), paths.WORK / "surroundings")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "findings.json").write_text(
         json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"
     )
     for campaign in dict.fromkeys(r["campaign"] for r in records):
         wanted = [r for r in records if r["campaign"] == campaign]
-        features = [tasks.feature(r) for r in wanted if not tasks.answered(r) and not tasks.unsigned(r)]
+        features = [tasks.feature(r) for r in asked if r["campaign"] == campaign]
         errors = tasks.check(features)
         if errors:
             raise RuntimeError("\n".join(errors[:20]))

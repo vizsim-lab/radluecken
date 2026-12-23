@@ -430,12 +430,12 @@ function sketch() {
   ink.setTransform(dense, 0, 0, dense, 0, 0);
   ink.lineCap = ink.lineJoin = "round";
 
-  // Metres from the spot, east and north, to pixels.
-  const { middle = [0, 0], half, ways } = spot.detail.around;
+  // Metres from its middle, east and north, to pixels.
+  const { at: middle = [spot.lon, spot.lat], half, ways } = spot.detail.around;
   const scale = Math.min(w, h) / 2 / half;
-  const at = (x, y) => [w / 2 + (x - middle[0]) * scale, h / 2 - (y - middle[1]) * scale];
-  const east = Math.cos((spot.lat * Math.PI) / 180) * 111320;
-  const metres = ([lon, lat]) => [(lon - spot.lon) * east, (lat - spot.lat) * 111320];
+  const at = (x, y) => [w / 2 + x * scale, h / 2 - y * scale];
+  const east = Math.cos((middle[1] * Math.PI) / 180) * 111320;
+  const metres = ([lon, lat]) => [(lon - middle[0]) * east, (lat - middle[1]) * 111320];
   const line = (points) => {
     ink.beginPath();
     points.forEach((p, i) => (i ? ink.lineTo(...at(...p)) : ink.moveTo(...at(...p))));
@@ -562,7 +562,7 @@ try {
     $("campaign").append(element("option", name, { value: c }));
     if (i) $("challenges").append(i < here.length - 1 ? ", " : " und ");
     $("challenges").append(element("a", name, { href: MAPROULETTE + challenge, target: "_blank", rel: "noopener" }));
-    for (const about of document.querySelectorAll(`[data-about~="${id}"]`)) about.hidden = false;
+    for (const passage of document.querySelectorAll(`[data-about~="${id}"]`)) passage.hidden = false;
   });
   const kinds = Object.keys(KINDS).map((kind) => [kind, spots.filter((s) => s.kind === kind).length]);
   for (const [kind, n] of kinds.sort((a, b) => b[1] - a[1])) {
