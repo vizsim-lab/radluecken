@@ -17,7 +17,7 @@ The name of each one leads to its page: examples, how a spot is found, what was 
 | [**Oneway streets**](docs/oneways.md) | May bicycles go against the direction? | 766 | [57656](https://maproulette.org/challenge/57656) |
 | [**Closed farm tracks**](docs/farm-tracks.md) | Does the sign close them to bicycles, too? | 142 | [57661](https://maproulette.org/challenge/57661) |
 | [**Route beside the cycleway**](docs/sidepaths.md) | Does the cycle route belong on the cycleway? | 681 | [57662](https://maproulette.org/challenge/57662), unlisted |
-| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | [57667](https://maproulette.org/challenge/57667), unlisted |
+| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | [57667](https://maproulette.org/challenge/57667) |
 
 The first two start from rides: STADTRADELN (project MOVEBIS, TU Dresden), counted per street segment and direction. The other three compare the signed cycle routes in OSM with the tags of their ways. All of them use a fresh Geofabrik extract, and the traffic signs and images of Mapillary as evidence. Every changeset carries the hashtag of its campaign, so one can see what came of it.
 
