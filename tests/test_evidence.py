@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from records import cycleway, gap, road, street, track, write_signs
+from records import cycleway, gap, road, street, stretch, track, write_signs
 
 from radluecken import evidence
 
@@ -101,6 +101,10 @@ def test_the_signs_of_the_cycleways_beside_a_road(tmp_path):
     ]
     assert two["look_at"] == [] and on_foot["signs"] == [] and none["signs"] == none["look_at"] == []
     assert [(s["number"], s["id"]) for s in on_foot["look_at"]] == [("239", "6")]
+    # Where the cycleway is missing on the map, "except bicycles" says what the footway there is.
+    missing = stretch(cycleways=[at(9.0001)])
+    assert evidence.add_signs_to_cycleways([missing], signs) == 0
+    assert [s["number"] for s in missing["look_at"]] == ["1022-10", "239"]
 
 
 def test_coverage_of_a_farm_track(tmp_path):

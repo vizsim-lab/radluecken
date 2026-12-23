@@ -1,7 +1,8 @@
 # Signed cycle routes that do not fit the tags of their ways: search, evidence, task texts.
 #
-#   farm-tracks   the route is on a farm track that is closed to bicycles
-#   sidepaths     the route is on a road that is closed because of the cycleway beside it
+#   farm-tracks         the route is on a farm track that is closed to bicycles
+#   sidepaths           the route is on a road that is closed because of the cycleway beside it
+#   missing-cycleways   the road says that its cycleway is mapped beside it, but there is none
 #
 # Only on the branch "cycle-routes", started by a push to it. It uses the OSM data that an earlier run of
 # "Search Germany" prepared and the newest files of data.vizsim.de: which ways Mapillary covers and which
@@ -39,6 +40,7 @@ jobs:
         include:
           - { command: farm-tracks, campaign: farm_tracks }
           - { command: sidepaths, campaign: sidepaths }
+          - { command: missing-cycleways, campaign: missing_cycleways }
     name: ${{ matrix.command }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60

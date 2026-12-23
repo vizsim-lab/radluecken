@@ -9,7 +9,8 @@
 samples.jpg shows a few of every sort: which end of a street, with which sign, or the spot of a gap.
 signs.jpg shows signs close up: at the ends of the oneway streets, first those with a plate below, then
 those without. There no plate for bicycles should be seen, because "no entry" without one means no task.
-Or the signs at farm tracks and at cycleways, by number.
+Or the signs at farm tracks and at cycleways, by number. Where a cycleway is missing on the map, the images
+of the road say how often there is one.
 Needs MAPILLARY_ACCESS_TOKEN. The images are © their Mapillary contributors, CC BY-SA 4.0, as each caption
 says.
 """
@@ -29,6 +30,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 OF_A_SORT = 6
 WITHOUT_SIGN = 16  # these are the doubtful ones
+OF_MISSING_CYCLEWAYS = 64
 ON_ROUTES = 160  # signs at farm tracks or cycleways, close up
 CLOSE_UP = (("267", True), ("220", True), ("267", False), ("220", False))  # sign, with a plate
 CLASS = {
@@ -62,7 +64,8 @@ def main(findings, folder):
     chosen = []
     for sort, some in sorted(sorts.items()):
         print(*sort, len(some))
-        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else WITHOUT_SIGN))
+        without = OF_MISSING_CYCLEWAYS if sort[0] == "missing_cycleways" else WITHOUT_SIGN
+        chosen += random.sample(some, min(len(some), OF_A_SORT if sort[2] != "-" else without))
     _sheet(chosen, lambda image: _whole(session, image), 4, (560, 340)).save(f"{folder}/samples.jpg", quality=82)
 
     chosen = []

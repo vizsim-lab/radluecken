@@ -22,7 +22,7 @@ import numpy as np
 import shapely
 
 from radluecken import findings, regions, rules
-from radluecken.cycle_routes import Routes, Ways, read_routes_file, read_ways, verdict
+from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, read_ways, verdict
 from radluecken.findings import SHOWN_TAGS, TO_DEGREES
 
 KIND = "on_road"
@@ -44,11 +44,11 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
     """A record for every road that a cycle route should leave for the cycleway beside it, and why others
     are none. `within` is a metric area, `known` are ways that another campaign asks about already."""
     file = read_routes_file(osm, work)
-    routes = Routes(file, _signposted)
+    routes = Routes(file, signposted)
     closed = read_ways(file, lambda t, ref: "highway" in t and ref in routes.on and _closed(t, routes.on[ref]))
     if not len(closed.ref):
         return [], {}
-    roads = Roads(_surroundings(osm, work, closed.lines), routes)
+    roads = Roads(surroundings(osm, work, closed.lines, REACH_M), routes)
     true = {k: np.memmap(osm.ids / f"{k}.idx", np.int64, "r") for k in ("way", "relation")}
     records, dropped = [], Counter()
     chains, dropped["ring"] = roads.chains()
@@ -67,7 +67,7 @@ def search(osm: regions.Osm, work: Path, within, known=frozenset()) -> tuple[lis
     return records, {why: n for why, n in dropped.items() if n}
 
 
-def _signposted(tags) -> bool:
+def signposted(tags) -> bool:
     """A route with a name but no network is a race, or a tour that someone likes: it may stay on the road.
     Those with neither are pieces of the Radverkehrsnetz NRW."""
     return "network" in tags or not tags.get("name")
@@ -91,10 +91,10 @@ def _closed(tags, on) -> bool:
     return rules.USE_SIDEPATH in why and rules.OPEN not in why
 
 
-def _surroundings(osm: regions.Osm, work: Path, lines) -> Ways:
-    """All ways close to these roads."""
+def surroundings(osm: regions.Osm, work: Path, lines, reach: float) -> Ways:
+    """All ways within `reach` metres of these roads."""
     area, cut, file = work / "area.geojson", work / "beside-plain.osm.pbf", work / "beside.osm.pbf"
-    around = shapely.union_all(shapely.simplify(shapely.buffer(lines, REACH_M + 5, quad_segs=2), 2))
+    around = shapely.union_all(shapely.simplify(shapely.buffer(lines, reach + 5, quad_segs=2), 2))
     around = shapely.transform(shapely.segmentize(around, 500), TO_DEGREES.transform, interleaved=False)
     shape = {"type": "Feature", "properties": {}, "geometry": json.loads(shapely.to_geojson(around))}
     area.write_text(json.dumps(shape))
@@ -183,29 +183,8 @@ class Roads:
         return sum(metres for i, metres, _ in way.parts if ref in self.relations(i)) / way.length
 
     def chains(self) -> tuple[list[list[tuple[int, bool]]], int]:
-        """Roads in a row with the same routes, from end to end: (way, whether that leads along it).
-        Where three meet, each of them ends. The number of rings comes second, they have no end."""
-        at, key = defaultdict(list), {i: frozenset(self.relations(i)) for i in self.closed}
-        for i in self.closed:
-            for node in self.ways.ends(i):
-                at[node, key[i]].append(i)
-        done, chains = set(), []
-        for i in self.closed:
-            for node in self.ways.ends(i):
-                if i in done or len(at[node, key[i]]) == 2:
-                    continue
-                chain, here = [], i
-                while True:
-                    first, last = self.ways.ends(here)
-                    chain.append((here, first == node))
-                    done.add(here)
-                    node = last if first == node else first
-                    both = at[node, key[i]]
-                    if len(both) != 2:
-                        break
-                    here = both[0] if both[1] == here else both[1]
-                chains.append(chain)
-        return chains, len(self.closed) - len(done)
+        """Roads in a row with the same routes, see in_a_row."""
+        return in_a_row(self.ways, self.closed, lambda i: frozenset(self.relations(i)))
 
     def cycleways(self, chain, length: float) -> dict[bool, Beside] | None:
         """The way beside a chain of roads in every direction that a route takes there: True is from its
@@ -216,7 +195,7 @@ class Roads:
             for way, why in _directions(self.ways.tags[i], self.on(i)).items()
             if why == rules.USE_SIDEPATH
         }
-        net, out = _Net(self, chain), {}
+        net, out = Net(self, line_of(self.ways, chain), {i for i, _ in chain}), {}
         for there in sorted(needed, reverse=True):
             way = net.path(there)
             if way is None or not length * 0.5 <= way.length <= length * DETOUR + DETOUR_M:
@@ -246,17 +225,17 @@ class Roads:
         return bool(close) and all(any(is_cycleway(self.ways.tags[k]) for k in some) for some in close)
 
 
-class _Net:
-    """The ways beside one chain of roads as a graph. Its nodes are those of OSM and points in between."""
+class Net:
+    """The ways beside a line as a graph, without those of `mine`. Its nodes are those of OSM and points in
+    between. They lie within `reach` of the line, and one gets on and off within `start` of its ends."""
 
-    def __init__(self, roads: Roads, chain):
-        self.edges, self.place, pieces = defaultdict(list), {}, []
-        ways, mine, line = roads.ways, {i for i, _ in chain}, _line(roads.ways, chain)
-        for i in roads.tree.query(line, predicate="dwithin", distance=REACH_M).tolist():
+    def __init__(self, roads: Roads, line, mine: set[int], reach: float = REACH_M, start: float = START_M):
+        self.edges, self.place, self.start, pieces, ways = defaultdict(list), {}, start, [], roads.ways
+        for i in roads.tree.query(line, predicate="dwithin", distance=reach).tolist():
             if i not in mine and rules.OPEN in roads.verdicts[i]:
                 pieces += self._pieces(ways, i)
         self.ends = [shapely.get_coordinates(line)[k].tolist() for k in (0, -1)]
-        close = shapely.dwithin(shapely.points(_array(self.place.values())), line, REACH_M).tolist()
+        close = shapely.dwithin(shapely.points(_array(self.place.values())), line, reach).tolist()
         self.inside = {node for node, yes in zip(self.place, close) if yes}
         middles = ([(p + q) / 2 for p, q in zip(self.place[a], self.place[b])] for a, b, *_ in pieces)
         for (a, b, metres, i), left in zip(pieces, _left_of(line, _array(middles)).tolist()):
@@ -283,7 +262,7 @@ class _Net:
             self.place[node], last = xy, node
 
     def path(self, there: bool) -> Beside | None:
-        """The best way from the first end of the roads to the last (there) or back, by Dijkstra."""
+        """The best way from the first end of the line to the last (there) or back, by Dijkstra."""
         start, goal = (self._around(end) for end in (self.ends if there else self.ends[::-1]))
         heap = [(cost, n, node, None, None) for n, (node, cost) in enumerate(start.items())]
         heapq.heapify(heap)
@@ -315,9 +294,9 @@ class _Net:
         return Beside(parts, shapely.simplify(shapely.linestrings(points[::-1]), 0.1))
 
     def _around(self, end) -> dict:
-        """node -> what it costs to get from there to an end of the roads."""
+        """node -> what it costs to get from there to an end of the line."""
         away = {node: math.dist(self.place[node], end) for node in self.inside}
-        return {node: PATH * metres for node, metres in away.items() if metres <= START_M}
+        return {node: PATH * metres for node, metres in away.items() if metres <= self.start}
 
 
 def _array(points) -> np.ndarray:
@@ -333,7 +312,7 @@ def _left_of(line, points) -> np.ndarray:
     return u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0] > 0
 
 
-def _line(ways: Ways, chain):
+def line_of(ways: Ways, chain):
     """The chain as one metric line, from its first road to its last."""
     points = []
     for i, along in chain:

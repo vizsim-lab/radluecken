@@ -42,6 +42,7 @@ def main(argv=None) -> int:
     for name, what in (
         ("farm-tracks", "search for cycle routes on farm tracks that are closed to bicycles"),
         ("sidepaths", "search for cycle routes on roads that are closed because of the cycleway beside them"),
+        ("missing-cycleways", "search for cycle routes on roads whose separate cycleway is not on the map"),
     ):
         p = commands.add_parser(name, help=what)
         p.add_argument("--known", type=Path, help="findings.json of the gaps: what they ask about is left out")
@@ -151,13 +152,17 @@ def _bounds(area):
     return min(lon), min(lat), max(lon), max(lat)
 
 
-# --- farm-tracks and sidepaths ----------------------------------------------
+# --- farm-tracks, sidepaths and missing-cycleways ---------------------------
 
 
 def on_routes(args):
-    from radluecken import cycle_routes, findings, regions, sidepaths
+    from radluecken import cycle_routes, findings, missing_cycleways, regions, sidepaths
 
-    search = {"farm-tracks": cycle_routes.farm_tracks, "sidepaths": sidepaths.search}[args.command]
+    search = {
+        "farm-tracks": cycle_routes.farm_tracks,
+        "sidepaths": sidepaths.search,
+        "missing-cycleways": missing_cycleways.search,
+    }[args.command]
     osm, known, work = regions.Osm(paths.OSM), set(), paths.WORK / args.command
     if args.known:
         others = json.loads(args.known.read_text(encoding="utf-8"))["records"]
@@ -187,8 +192,11 @@ def tasks_(args):
         print(f"no findings in {args.boxes} (radluecken run)")
         return 1
     of_tracks = [r for r in records if r["campaign"] == "farm_tracks"]
-    on_roads = [r for r in records if r["campaign"] == "sidepaths"]
-    others = [r for r in records if r["campaign"] not in ("farm_tracks", "sidepaths")]
+    beside_roads = {
+        "at the cycleways beside {} of {} roads": [r for r in records if r["campaign"] == "sidepaths"],
+        "beside {} of {} roads without their cycleway": [r for r in records if r["campaign"] == "missing_cycleways"],
+    }
+    others = [r for r in records if r["campaign"] in ("gaps", "oneways")]
     if of_tracks and paths.COVERAGE.exists():
         n = evidence.add_coverage(of_tracks, paths.COVERAGE)
         print(f"Mapillary covers {n} of {len(of_tracks)} farm tracks or a road they begin at")
@@ -197,13 +205,13 @@ def tasks_(args):
         if others:
             n = evidence.add_signs(others, evidence.read_signs(paths.SIGNS, today))
             print(f"traffic signs for bicycles at {n} of {len(others)} findings")
-        if of_tracks or on_roads:
+        if of_tracks or any(beside_roads.values()):
             signs = evidence.read_signs(paths.SIGNS, today, evidence.ON_ROUTES_WITHIN_YEARS)
         if of_tracks:
             print(f"a sign that decides at {evidence.add_signs_to_tracks(of_tracks, signs)} of them")
-        if on_roads:
-            n = evidence.add_signs_to_cycleways(on_roads, signs)
-            print(f"a blue sign at the cycleways beside {n} of {len(on_roads)} roads")
+        for where, some in beside_roads.items():
+            if some:
+                print("a blue sign", where.format(evidence.add_signs_to_cycleways(some, signs), len(some)))
     token = None if args.no_images else credentials.get("ACCESS_TOKEN")
     if token:
         try:

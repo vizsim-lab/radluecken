@@ -14,7 +14,7 @@ on:
     inputs:
       campaign:
         type: choice
-        options: [gaps, oneways, farm_tracks, sidepaths]
+        options: [gaps, oneways, farm_tracks, sidepaths, missing_cycleways]
       step:
         type: choice
         options: [show, upload, publish]

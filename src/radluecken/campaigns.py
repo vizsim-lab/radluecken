@@ -130,4 +130,28 @@ Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](h
         info_url="https://github.com/vizsim-lab/radluecken",
         challenge=57662,
     ),
+    "missing_cycleways": Campaign(  # the same
+        name="Radrouten in Deutschland: Fehlt hier der Radweg neben der Straße?",
+        description="""\
+Hier führen Radrouten an Straßen entlang, die laut OSM einen eigenen Radweg haben (zum Beispiel \
+`cycleway:right=separate`). Eingetragen ist dort aber keiner, oder nur ein Weg ohne `bicycle=*`. Es gibt drei \
+Möglichkeiten: Der Radweg fehlt auf der Karte, dem Weg daneben fehlt ein Tag, oder das Tag an der Straße stimmt nicht.
+
+**So entstehen die Aufgaben:** Ein Skript sieht alle 10 Meter nach, ob neben der Straße ein Radweg liegt. Liegt auf \
+der anderen Seite einer für beide Richtungen, wird keine Aufgabe daraus. Zuerst kommen Stellen, an denen Mapillary ein \
+blaues Radweg-Schild erkannt hat, an denen an beiden Enden ein Radweg weitergeht oder an denen die Straße für \
+Fahrräder gesperrt ist.
+
+**Wichtig:** Das Skript kennt nur OSM-Daten und erkannte Schilder. Ob dort ein Radweg liegt, siehst du auf dem \
+Luftbild oder auf Mapillary, für das Schild brauchst du ein Straßenfoto oder Ortskenntnis. Lässt es sich nicht \
+erkennen, überspringe die Aufgabe, statt zu raten.
+
+Verkehrszeichen: © Mapillary (CC BY-SA 4.0), aufbereitet auf [data.vizsim.de](https://data.vizsim.de/).
+""",
+        difficulty="normal",
+        comment="Radroute: Radweg neben der Straße geprüft",
+        hashtag="#missing-cycleway_cycle-routes",
+        changeset_source="Mapillary; aerial imagery; local knowledge",
+        info_url="https://github.com/vizsim-lab/radluecken",
+    ),
 }

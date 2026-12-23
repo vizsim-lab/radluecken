@@ -197,6 +197,32 @@ def group(ways: Ways, index, key) -> list[list[int]]:
     return list(out.values())
 
 
+def in_a_row(ways: Ways, index, key) -> tuple[list[list[tuple[int, bool]]], int]:
+    """Ways in a row with the same value of `key`, from end to end: (way, whether that leads along it).
+    Where three meet, each of them ends. The number of ways in rings comes second, they have no end."""
+    at, same = defaultdict(list), {i: key(i) for i in index}
+    for i in index:
+        for node in ways.ends(i):
+            at[node, same[i]].append(i)
+    done, chains = set(), []
+    for i in index:
+        for node in ways.ends(i):
+            if i in done or len(at[node, same[i]]) == 2:
+                continue
+            chain, here = [], i
+            while True:
+                first, last = ways.ends(here)
+                chain.append((here, first == node))
+                done.add(here)
+                node = last if first == node else first
+                both = at[node, same[i]]
+                if len(both) != 2:
+                    break
+                here = both[0] if both[1] == here else both[1]
+            chains.append(chain)
+    return chains, len(index) - len(done)
+
+
 def closed_kind(ways: Ways, spot, reason: int, as_of) -> tuple[str, bool]:
     """(kind, worth a task) of a spot on which the route is closed."""
     longest = max(spot, key=lambda i: ways.length[i])

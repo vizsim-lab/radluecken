@@ -133,7 +133,8 @@ def _of_track(record, of_sign, around) -> list:
 
 
 def _of_cycleways(record, of_sign, around) -> list:
-    """Of every cycleway beside a road one image of a sign at it. Without any, one that looks at the first."""
+    """Of every cycleway beside a road, or of the place where it is missing, one image of a sign there.
+    Without any, one that looks at the first."""
     out = {}
     for k in range(len(record["cycleways"])):
         for sign in _signs(record):

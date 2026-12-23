@@ -139,6 +139,53 @@ def road(**changes):
     } | changes
 
 
+def beside(number=789, **tags):
+    kind = {"type": "way", "id": number, "kind": "path_without_bicycle", "metres": 260.0, "name": None}
+    return kind | {"tags": {"highway": "path"} | tags}
+
+
+def stretch(**changes):
+    """Weststraße, 260 m to the north, whose cycleway in the east is not on the map."""
+    return {
+        "id": "way/123@no_cycleway",
+        "campaign": "missing_cycleways",
+        "kinds": ["no_cycleway"],
+        "lon": 8.0,
+        "lat": 52.0012,
+        "geometry": {"type": "LineString", "coordinates": [[8.0, 52.0], [8.0, 52.00234]]},
+        "length": 260,
+        "route": {"start": [8.0, 52.0], "end": [8.0, 52.00234]},
+        "elements": [
+            {
+                "type": "way",
+                "id": 123,
+                "kind": "no_cycleway",
+                "metres": 260.0,
+                "name": "Weststraße",
+                "tags": {"highway": "secondary", "cycleway:right": "separate"},
+            }
+        ],
+        "cycleways": [
+            {
+                "kind": "no_cycleway",
+                "towards": 90,
+                "side": "right",
+                "either": False,
+                "metres": 260,
+                "elements": [],
+                "facing": False,
+                "joins": 0,
+                "geometry": {"type": "LineString", "coordinates": [[8.0001, 52.0], [8.0001, 52.00234]]},
+            }
+        ],
+        "closed": False,
+        "routes": ["Weserradweg"],
+        "relations": [[33, "Weserradweg"]],
+        "networks": ["ncn"],
+        "as_of": "2026-12-21",
+    } | changes
+
+
 def write_signs(folder, rows):
     """A file of detections: (id, class, last seen, longitude, latitude)."""
     ids, values, seen, lon, lat = zip(*rows)

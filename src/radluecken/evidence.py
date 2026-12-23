@@ -211,9 +211,9 @@ def add_signs_to_tracks(records, signs) -> int:
 
 
 def add_signs_to_cycleways(records, signs) -> int:
-    """The same for the cycleways beside a road: into "signs" the blue ones that make them compulsory, into
-    "look_at" "pedestrians only", if there is no blue one. The newest first, each with the cycleway it
-    stands at. Returns how many roads have a blue one."""
+    """The same for the cycleways beside a road, also for those that are missing: into "signs" the blue ones
+    that make them compulsory, into "look_at" those of a sidewalk, if there is no blue one. The newest first,
+    each with the cycleway it stands at. Returns how many roads have a blue one."""
     points, lonlat, numbers, seen, ids = signs
     transform = pyproj.Transformer.from_crs(4326, METRIC_CRS, always_xy=True).transform
     beside = [(n, k, way["geometry"]) for n, r in enumerate(records) for k, way in enumerate(r["cycleways"])]
@@ -234,8 +234,10 @@ def add_signs_to_cycleways(records, signs) -> int:
         found.setdefault(n, []).append(sign)
     for n, r in enumerate(records):
         here = sorted(found.get(n, []), key=lambda s: (s["last_seen"], s["id"]), reverse=True)
+        # "Except bicycles" below it answers the question what a footway without bicycle=* is.
+        sidewalk = ("239", "1022-10") if r["campaign"] == "missing_cycleways" else ("239",)
         r["signs"] = [s for s in here if s["number"] in CYCLEWAY_SIGNS]
-        r["look_at"] = [s for s in here if s["number"] == "239" and not r["signs"]]
+        r["look_at"] = [s for s in here if s["number"] in sidewalk and not r["signs"]]
     return sum(bool(r["signs"]) for r in records)
 
 

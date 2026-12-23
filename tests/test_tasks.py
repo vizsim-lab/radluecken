@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from records import cycleway, gap, road, street, track
+from records import beside, cycleway, gap, road, street, stretch, track
 
 from radluecken import classify, instructions, tasks
 from radluecken.campaigns import CAMPAIGNS
@@ -346,10 +346,84 @@ def test_the_task_of_a_route_beside_its_cycleway():
     assert "signs" not in kinds[0]["properties"]
 
 
+def test_text_of_a_missing_cycleway():
+    text = instructions.text(stretch())
+    assert "### 🚧 Aufgabe: Fehlt hier der Radweg?" in text
+    assert "[**„Weserradweg“**](https://www.openstreetmap.org/relation/33) führt hier an der Straße **„West" in text
+    assert "auf der Ostseite als eigener Weg eingetragen. Dort ist aber auf **260 m** keiner.\n" in text
+    assert "/way/123) „Weststraße“: `highway=secondary` `cycleway:right=separate`\n" in text
+    assert "→ Zeichne ihn als eigenen Weg ein" in text and "an der Straße `no` statt `separate`" in text
+    for word in ("bicycle=*", "Radverkehr frei", "geht es mit einem Radweg", "use_sidepath", "both", "fossgis", "None"):
+        assert word not in text
+
+
+def test_text_of_a_footway_that_may_be_the_cycleway():
+    [way] = stretch()["cycleways"]
+    text = instructions.text(stretch(cycleways=[way | {"elements": [beside()], "joins": 2, "facing": True}]))
+    assert "### 🚧 Aufgabe: Ist der Weg neben der Straße ein Radweg?" in text
+    assert "Dort liegt aber auf **260 m** nur ein Weg, an dem `bicycle=*` fehlt. An beiden Enden geht es mit" in text
+    assert "Auf der anderen Seite gibt es einen Radweg, aber nur für die Gegenrichtung." in text
+    beside_it = text.split("**Und so der Weg daneben:**\n\n")[1]
+    assert beside_it.startswith("- [**Weg 789**](https://www.openstreetmap.org/way/789): `highway=path`\n")
+    assert "→ Ergänze am Weg `bicycle=designated`" in text and "Zeichne ihn" not in text
+
+
+def test_text_of_a_road_that_does_not_say_on_which_side():
+    [way] = stretch()["cycleways"]
+    [e] = stretch()["elements"]
+    ways = [way | {"either": True}, way | {"either": True, "towards": 270, "side": "left"}]
+    only = [e | {"tags": {"highway": "secondary", "bicycle": "use_sidepath"}}]
+    text = instructions.text(stretch(cycleways=ways, elements=only, closed=True))
+    assert "Laut OSM muss man den Radweg daneben benutzen (`bicycle=use_sidepath`). Daneben ist auf **260 m**" in text
+    assert "ein Fahrrad-Router kommt hier also nicht durch.\n" in text and "fossgis_valhalla_bicycle" in text
+    assert "`bicycle=use_sidepath` an der Straße entfernen" in text and "separate`" not in text
+    known = instructions.text(stretch(cycleways=[ways[0], ways[1] | {"elements": [beside()]}]))
+    assert "aber die Seite steht nicht dabei. Auf der Westseite liegt auf **260 m** nur ein Weg" in known
+    assert "Zeichne ihn" not in known
+
+
+def test_text_of_both_sides():
+    [way] = stretch()["cycleways"]
+    [e] = stretch()["elements"]
+    tags = {"highway": "secondary", "cycleway:both": "separate", "bicycle": "use_sidepath"}
+    ways = [way, way | {"towards": None, "side": "left", "elements": [beside()], "metres": 90}]
+    text = instructions.text(stretch(cycleways=ways, elements=[e | {"tags": tags}]))
+    assert "\n- auf der Ostseite ist auf **260 m** keiner\n- links (in Zeichenrichtung der Straße) liegt auf" in text
+    assert "**Und der Weg, der dort schon eingetragen ist?**" in text
+    assert "trage beide einzeln ein: `cycleway:left=*`" in text and "Sonst entferne es." in text
+
+
+def test_the_images_where_a_cycleway_is_missing():
+    signs = [blue("240"), blue("237")]
+    text = instructions.text(stretch(images=[seen("1", "cycleway", "240", cycleway=0)], signs=signs))
+    assert "[**Mapillary-Bild vom Schild auf der Ostseite**](https://www.mapillary.com/app/?pKey=1&" in text
+    assert "„Gemeinsamer Geh- und Radweg“ (240) erkannt. Aufgenommen am" in text and "DE:237)" in text
+    text = instructions.text(stretch(images=[seen("2", "road")]))
+    assert "(Blick auf die Straße. Liegt daneben ein Radweg? Aufgenommen am" in text
+    assert "**Kein Mapillary-Bild:** Ob dort ein Radweg liegt" in instructions.text(stretch(images=[]))
+
+
+def test_a_missing_cycleway_that_is_most_likely_there_comes_first():
+    [way] = stretch()["cycleways"]
+    signed = beside(traffic_sign="DE:240")
+    some = [
+        stretch(signs=[blue()]),
+        stretch(cycleways=[way | {"elements": [signed]}]),
+        stretch(cycleways=[way | {"joins": 2}], images=[]),
+        stretch(closed=True, images=[]),
+        stretch(images=[seen("1", "road")]),
+        stretch(images=[]),
+    ]
+    assert [tasks.priority(r) for r in some] == ["high"] * 4 + ["medium", "low"]
+    task = tasks.feature(some[1])
+    assert tasks.check([task]) == [] and task["properties"]["beside"] == "path"
+    assert tasks.feature(some[0])["properties"]["beside"] == "nothing"
+
+
 def test_each_campaign_has_its_own_hashtag():
     comments = [c.changeset_comment for c in CAMPAIGNS.values()]
     assert all(c.hashtag in c.changeset_comment and "#maproulette" in c.changeset_comment for c in CAMPAIGNS.values())
-    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 4
+    assert len({c.hashtag for c in CAMPAIGNS.values()}) == len(comments) == 5
 
 
 @pytest.mark.parametrize(

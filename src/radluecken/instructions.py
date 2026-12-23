@@ -155,6 +155,8 @@ def text(record) -> str:
         return _of_farm_track(record)
     if record["campaign"] == "sidepaths":
         return _of_sidepath(record)
+    if record["campaign"] == "missing_cycleways":
+        return _of_missing_cycleway(record)
     kind = record["kinds"][0]
     parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
     elements = _elements(record["elements"])
@@ -498,24 +500,31 @@ def _into_route(record, moved: bool) -> str:
 
 
 def _cycleway_images(record) -> str:
-    known = {value: number for value, number in (SIGNS | ANSWERS).items() if number in AT_CYCLEWAY}
+    """The images beside a road: of the signs at its cycleway, or where that is missing."""
+    missing = record["campaign"] == "missing_cycleways"
+    shows, view = (WHERE_MISSING, VIEW_BESIDE_ROAD) if missing else (AT_CYCLEWAY, VIEW_OF_ROAD)
+    known = {value: number for value, number in (SIGNS | ANSWERS).items() if number in shows}
     highlight = "".join(f"&trafficSign[]={value}" for value in known)
     lines, shown = [], set()
     for image in record.get("images") or []:
         sign = image["sign"]
         shown.add(sign)
-        where = "vom Schild am Radweg" if sign else "von der Straße"
-        if sign and len(record["cycleways"]) > 1:
-            where += f" Richtung {_compass(record['cycleways'][image['cycleway']]['towards'])}"
+        where = "von der Straße"
+        if sign and missing:
+            where = f"vom Schild {_side_of_road(record['cycleways'][image['cycleway']])}"
+        elif sign:
+            where = "vom Schild am Radweg"
+            if len(record["cycleways"]) > 1:
+                where += f" Richtung {_compass(record['cycleways'][image['cycleway']]['towards'])}"
         lines.append(
             f"- 📷 [**Mapillary-Bild {where}**]"
             f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
-            f"({AT_CYCLEWAY[sign] if sign else VIEW_OF_ROAD} Aufgenommen am **{_date(image['date'])}**.)"
+            f"({shows[sign] if sign else view} Aufgenommen am **{_date(image['date'])}**.)"
         )
     if not lines:
         url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
         if looked_without_result(record) and not sidepaths.signed(record):
-            lines.append(NO_IMAGE)
+            lines.append(NO_IMAGE_BESIDE if missing else NO_IMAGE)
         lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
     others = {}
     for sign in (record.get("signs") or []) + (record.get("look_at") or []):
@@ -525,6 +534,188 @@ def _cycleway_images(record) -> str:
         found = ", ".join(f"[**{n}**]({SIGN_TOOL}{n}) (zuletzt {_date(seen)})" for n, seen in others.items())
         lines.append(f"- 🛑 {'Außerdem hat Mapillary' if shown - {None} else 'Mapillary hat'} hier erkannt: {found}")
     return "\n\n".join(lines)
+
+
+# What was detected where a cycleway is missing on the map.
+WHERE_MISSING = AT_CYCLEWAY | {
+    "239": "Hier wurde ein Gehweg-Schild (239) erkannt. Hängt „Radverkehr frei“ darunter?",
+    "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt.",
+}
+VIEW_BESIDE_ROAD = "Blick auf die Straße. Liegt daneben ein Radweg?"
+NO_IMAGE_BESIDE = (
+    "⚠️ **Kein Mapillary-Bild:** Ob dort ein Radweg liegt, siehst du oft auf dem Luftbild. Welches Schild daran hängt, "
+    "weiß nur, wer die Stelle kennt. Überspringe die Aufgabe, wenn beides nicht hilft."
+)
+CYCLEWAY_TAGS = """\
+- 237 (Radweg): `highway=cycleway` `bicycle=designated`
+- 240 (gemeinsamer Geh- und Radweg): `highway=path` `bicycle=designated` `foot=designated` `segregated=no`
+- 241 (getrennter Geh- und Radweg): wie 240, aber `segregated=yes`
+- kein Schild, aber klar als Radweg angelegt: dasselbe und `traffic_sign=none`
+
+Trage das Schild am besten immer mit ein, zum Beispiel `traffic_sign=DE:240`. Gilt der Radweg nur in einer Richtung, \
+ergänze `oneway:bicycle=yes`."""
+FOUND_NOTHING = """\
+- **Radweg, der durch einen Grünstreifen oder Ähnliches von der Fahrbahn getrennt ist** → Zeichne ihn als eigenen Weg \
+ein und verbinde ihn an beiden Enden und an den Einmündungen.
+- **Radweg direkt am Bordstein** → Es reicht, an der Straße `separate` durch `track` zu ersetzen.
+- **nur ein Streifen auf der Fahrbahn** → an der Straße `lane` statt `separate`
+- **kein Radweg** → an der Straße `no` statt `separate`"""
+FOUND_PATH = """\
+- **Radweg oder gemeinsamer Geh- und Radweg** → Ergänze am Weg `bicycle=designated` und was nach dem Schild noch dazu \
+gehört.
+- **Gehweg mit „Radverkehr frei“** (239 und 1022-10) → am Weg `bicycle=yes`, an der Straße `no` statt `separate`
+- **Gehweg ohne Freigabe** → an der Straße `no` statt `separate`"""
+ONLY_COMPULSORY = {  # with bicycle=use_sidepath as the only hint there is no `separate` to replace
+    "an der Straße `separate` durch `track` zu ersetzen": "an der Straße `bicycle=use_sidepath` durch "
+    "`cycleway:right=track` zu ersetzen",
+    "an der Straße `lane` statt `separate`": "an der Straße `cycleway:right=lane` statt `bicycle=use_sidepath`",
+    "an der Straße `no` statt `separate`": "`bicycle=use_sidepath` an der Straße entfernen",
+}
+BOTH_SIDES = (
+    "Steht an der Straße `cycleway:both=separate` und stimmt das nur auf einer Seite, trage beide einzeln ein: "
+    "`cycleway:left=*` und `cycleway:right=*`."
+)
+COMPULSORY = (
+    "An der Straße steht auch `bicycle=use_sidepath`. Das stimmt nur, wenn daneben ein eigener Weg mit blauem Schild "
+    "liegt (237, 240 oder 241). Sonst entferne es."
+)
+
+
+def _of_missing_cycleway(record) -> str:
+    """The same for a cycle route on a road whose cycleway should be mapped beside it, and is not."""
+    ways, tags = record["cycleways"], [e["tags"] for e in record["elements"]]
+    paths = {e["id"]: e for way in ways for e in way["elements"]}
+    nothing = any(not way["elements"] for way in ways) and not (paths and ways[0]["either"])
+    compulsory = any("use_sidepath" in t.values() for t in tags)
+    found = "\n\n".join(
+        text
+        for text in (
+            FOUND_NOTHING if nothing else None,
+            ("**Und der Weg, der dort schon eingetragen ist?**\n\n" if nothing else "") + FOUND_PATH if paths else None,
+        )
+        if text
+    )
+    if not any("separate" in t.values() for t in tags):
+        for words, instead in ONLY_COMPULSORY.items():
+            found = found.replace(words, instead)
+    hints = ["Gilt das nur für ein Stück der Straße, teile sie dort."]
+    hints += [BOTH_SIDES] if any(t.get("cycleway:both") == "separate" for t in tags) else []
+    hints += [COMPULSORY] if compulsory and any("separate" in t.values() for t in tags) else []
+    title = "Fehlt hier der Radweg?" if nothing else "Ist der Weg neben der Straße ein Radweg?"
+    beside = f"\n\n**Und so der Weg daneben:**\n\n{_tagged(paths.values())}" if paths else ""
+    return f"""\
+### 🚧 Aufgabe: {title}
+
+{_beside_road(record)}
+
+**So steht die Straße in OSM:**
+
+{_tagged(record["elements"])}{beside}
+
+---
+
+### 🔍 Bitte prüfen
+
+**Was liegt dort wirklich?**
+
+{found}
+
+{" ".join(hints)} Die Radroute lass bitte, wie sie ist.
+
+**Tags für den Radweg, je nach Schild:**
+
+{CYCLEWAY_TAGS}
+
+{UNSURE}
+
+---
+
+### 🖼️ Bild & Karte
+
+{_cycleway_images(record)}
+
+{_map_lines(record) if record["closed"] else _tilda_line(record)}
+
+---
+
+### 📚 Nützliche Links
+
+{_links("240", [_FACILITIES, ("cycleway", WIKI + "Key:cycleway")])}
+
+---
+
+Das Skript kennt nur OSM-Daten und erkannte Schilder. Trage bitte nur ein, was du auf Bildern siehst oder vor Ort \
+kennst.
+
+Viel Erfolg beim Prüfen und Mappen! 🗺️
+
+*Stand der OSM-Daten: {_date(record["as_of"])}. Schilder und Bilder: © Mapillary, CC BY-SA 4.0.*
+"""
+
+
+def _beside_road(record) -> str:
+    """Which routes are on which road, where that says its cycleway is, and what is there."""
+    ways = record["cycleways"]
+    names = [f"**„{name}“**" for name in dict.fromkeys(e["name"] for e in record["elements"]) if name]
+    street = f"den Straßen {names[0]} und {names[1]}" if len(names) > 1 else " ".join(["der Straße", *names])
+    out = [f"{_route_names(record)} hier an {street if names else 'einer Straße'} entlang."]
+
+    def there(way) -> str:
+        """ "ist auf 260 m keiner", with the verb first."""
+        long = f"auf **{metres(way['metres'])}**"
+        return f"liegt {long} nur ein Weg, an dem `bicycle=*` fehlt" if way["elements"] else f"ist {long} keiner"
+
+    if ways[0]["either"]:
+        separate = any("separate" in e["tags"].values() for e in record["elements"])
+        out.append(
+            "Laut OSM ist der Radweg als eigener Weg eingetragen, aber die Seite steht nicht dabei."
+            if separate
+            else "Laut OSM muss man den Radweg daneben benutzen (`bicycle=use_sidepath`)."
+        )
+        paths = [way for way in ways if way["elements"]]
+        where = "auf beiden Seiten" if len(paths) > 1 else _side_of_road(paths[0]) if paths else "daneben"
+        way = max(paths or ways, key=lambda way: way["metres"])
+        out.append(f"{where[0].upper()}{where[1:]} {there(way)}{', sonst nichts' if len(paths) == 1 else ''}.")
+    elif len(ways) == 1:
+        out.append(f"Laut OSM ist der Radweg {_side_of_road(ways[0])} als eigener Weg eingetragen.")
+        verb, rest = there(ways[0]).split(" ", 1)
+        out.append(f"Dort {verb} aber {rest}.")
+    else:
+        out.append("Laut OSM ist der Radweg auf beiden Seiten als eigener Weg eingetragen. Das passt nicht:")
+        sides = [f"- {_side_of_road(way)} {there(way)}" for way in ways]
+        out = [" ".join(out) + "\n\n" + "\n".join(sides) + "\n\n"]
+    joins = max(way["joins"] for way in ways)
+    more = []
+    if joins:
+        more.append(f"An {'beiden Enden' if joins == 2 else 'einem Ende'} geht es mit einem Radweg weiter.")
+    if any(way["facing"] for way in ways):
+        more.append("Auf der anderen Seite gibt es einen Radweg, aber nur für die Gegenrichtung.")
+    if sidepaths.signed(record):
+        more.append("Das blaue Schild steht schon in OSM.")
+    if record["closed"] and not any(way["elements"] for way in ways):
+        more.append("Die Straße selbst ist für Fahrräder gesperrt, ein Fahrrad-Router kommt hier also nicht durch.")
+    return (" ".join(out) + " " + " ".join(more)).replace("\n ", "\n").strip()
+
+
+def _side_of_road(way) -> str:
+    """ "auf der Südseite", or by the tag of the road when that winds too much to say."""
+    if way["towards"] is not None:
+        return f"auf der {_compass(way['towards']).removesuffix('en')}seite"
+    return f"{'links' if way['side'] == 'left' else 'rechts'} (in Zeichenrichtung der Straße)"
+
+
+def _tagged(elements, most: int = 6) -> str:
+    """One line per way with all tags about its cycleway."""
+    shown = ("highway", "footway", "bicycle", "bicycle:forward", "bicycle:backward", "foot", "cycleway")
+    shown += ("cycleway:both", "cycleway:left", "cycleway:right", "oneway", "oneway:bicycle", "traffic_sign")
+    lines = []
+    for e in elements:
+        tags = " ".join(f"`{k}={e['tags'][k]}`" for k in shown if k in e["tags"])
+        name = f" „{e['name']}“" if e["name"] else ""
+        lines.append(f"- [**Weg {e['id']}**]({_osm('way', e['id'])}){name}: {tags}")
+    if len(lines) > most:
+        lines[most - 1 :] = [f"- und {len(lines) - most + 1} weitere Wege, siehe Karte"]
+    return "\n".join(lines)
 
 
 def _route_lines(record) -> str:

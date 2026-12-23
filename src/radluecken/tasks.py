@@ -25,6 +25,8 @@ def priority(record) -> str:
         return _of_farm_track(record)
     if record["campaign"] == "sidepaths":
         return _of_sidepath(record)
+    if record["campaign"] == "missing_cycleways":
+        return _of_missing_cycleway(record)
     if record.get("images") == []:
         return "low"  # only for people who know the place
     if record["campaign"] == "oneways":
@@ -76,6 +78,15 @@ def _of_sidepath(record) -> str:
     if len(record["cycleways"]) > 1:
         return "low"
     if record.get("signs") or sidepaths.signed(record):
+        return "high"
+    return "low" if record.get("images") == [] else "medium"
+
+
+def _of_missing_cycleway(record) -> str:
+    """High where there is most likely a cycleway, because it has a blue sign or goes on at both ends, and
+    where bicycles do not get along at all as long as it is missing."""
+    known = record.get("signs") or sidepaths.signed(record) or any(way["joins"] == 2 for way in record["cycleways"])
+    if known or record["closed"]:
         return "high"
     return "low" if record.get("images") == [] else "medium"
 
@@ -142,6 +153,8 @@ def feature(record) -> dict:
     if record["campaign"] == "sidepaths":
         ways = record["cycleways"]
         properties["cycleways"] = "two" if len(ways) > 1 else "one way" if ways[0]["towards"] is not None else "one"
+    if record["campaign"] == "missing_cycleways":
+        properties["beside"] = "path" if any(way["elements"] for way in record["cycleways"]) else "nothing"
     if record.get("images"):
         properties["image_id"] = record["images"][0]["id"]
     return {"type": "Feature", "id": record["id"], "geometry": record["geometry"], "properties": properties}
