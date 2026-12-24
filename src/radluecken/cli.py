@@ -218,16 +218,20 @@ def tasks_(args):
             print(f"images for {images.add_images(records, token)} of {len(records)} findings")
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
+    for r in others:
+        if r["campaign"] == "oneways":
+            r["open"] = tasks.signs_say(r)
     asked = [r for r in records if not tasks.no_task(r)]
     routed = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
     if routed and paths.OSM.exists():  # else they keep the ones they have
         cycle_routes.add_surroundings(routed, regions.Osm(paths.OSM), paths.WORK / "surroundings")
+    of_campaign = {c: [r for r in records if r["campaign"] == c] for c in dict.fromkeys(r["campaign"] for r in records)}
+    no_task = {c: Counter(filter(None, map(tasks.no_task, some))) for c, some in of_campaign.items()}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "findings.json").write_text(
-        json.dumps(about | {"records": records}, ensure_ascii=False), encoding="utf-8"
+        json.dumps(about | {"no_task": no_task, "records": records}, ensure_ascii=False), encoding="utf-8"
     )
-    for campaign in dict.fromkeys(r["campaign"] for r in records):
-        wanted = [r for r in records if r["campaign"] == campaign]
+    for campaign, wanted in of_campaign.items():
         features = [tasks.feature(r) for r in asked if r["campaign"] == campaign]
         errors = tasks.check(features)
         if errors:
@@ -235,9 +239,20 @@ def tasks_(args):
         file = args.out / f"tasks_{campaign}.ndjson"
         tasks.write(features, file)
         print(f"{file}: {_summary(features)}")
-        for why, n in Counter(filter(None, map(tasks.no_task, wanted))).most_common():
+        for why, n in no_task[campaign].most_common():
             print(f"  no task for {n} more: {why}")
+        if campaign == "oneways":
+            print(f"  open to bicycles where the signs are known, by clues: {_open_by_clues(wanted)}")
     return 0
+
+
+def _open_by_clues(records) -> str:
+    """Whether tasks.clues still tells open streets from closed ones."""
+    from radluecken import tasks
+
+    known = [(min(max(tasks.clues(r), 0), 3), r["open"]) for r in records if r["open"] is not None]
+    of = {n: [is_open for clues, is_open in known if clues == n] for n in range(4)}
+    return ", ".join(f"{n}{'+' if n == 3 else ''}: {sum(some)} of {len(some)}" for n, some in of.items())
 
 
 def _summary(features) -> str:

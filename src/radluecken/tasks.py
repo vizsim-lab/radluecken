@@ -30,11 +30,22 @@ def no_task(record) -> str | None:
         return "no sign known"
     if record["campaign"] != "oneways" or _plate(record) or record.get("signs"):
         return None
-    if any(_no_entry_for_all(i) and i["date"] >= _years_before(record, ANSWERED_YEARS) for i in _images(record)):
+    if signs_say(record) is False:
         return "“no entry” without a plate for bicycles"
     if any(TEMPORARY.search(e["tags"].get(k) or "") for e in record["elements"] for k in ("note", "fixme")):
         return "oneway for some time only, as a note says"
     return None if clues(record) > 0 else "nothing speaks for it"
+
+
+def signs_say(record) -> bool | None:
+    """Whether bicycles may go against the direction of a oneway street, as far as its signs are known: yes
+    with a plate below one of them or one for bicycles close by, no with "no entry" and nothing below it, on
+    an image that is not too old. None when nothing is known or one contradicts the other."""
+    if _plate(record):
+        return True
+    since = f"{int(record['as_of'][:4]) - ANSWERED_YEARS}{record['as_of'][4:]}"
+    closed = any(_no_entry_for_all(image) and image["date"] >= since for image in _images(record))
+    return not closed if bool(record.get("signs")) != closed else None
 
 
 def clues(record) -> int:
@@ -68,10 +79,6 @@ def _plate(record) -> bool:
 
 def _no_entry_for_all(image) -> bool:
     return image["sign"] == "267" and image.get("below") is False
-
-
-def _years_before(record, years: int) -> str:
-    return f"{int(record['as_of'][:4]) - years}{record['as_of'][4:]}"
 
 
 # --- What to do first -------------------------------------------------------

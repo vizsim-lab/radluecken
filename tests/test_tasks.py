@@ -3,7 +3,7 @@ import json
 import pytest
 from records import beside, cycleway, gap, road, street, stretch, track
 
-from radluecken import classify, instructions, tasks
+from radluecken import classify, cli, instructions, tasks
 from radluecken.campaigns import CAMPAIGNS
 
 
@@ -173,6 +173,31 @@ def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
     assert tasks.no_task(street(images=[bare | {"date": "2020-12-18"}])) is None  # may have been opened since
     assert tasks.no_task(street(images=[of_the_other_end])) is None  # there the plate is missing now and then
     assert tasks.no_task(gap(images=[seen("1", "spot", "239")])) is None
+
+
+def test_what_the_signs_say_about_a_oneway_street():
+    bare, plate = seen("1", "out", "267", below=False), seen("2", "in", "220-20", below=True)
+    close_by = {"signs": [{"number": "1022-10", "metres": 5, "last_seen": "2026-01-01", "id": "1"}]}
+    assert tasks.signs_say(street(images=[bare, plate])) is True
+    assert tasks.signs_say(street(images=[], **close_by)) is True
+    assert tasks.signs_say(street(images=[bare])) is False
+    assert tasks.signs_say(street(images=[bare], **close_by)) is None  # one of them may be about another street
+    assert tasks.signs_say(street(images=[seen("1", "out")])) is None and tasks.signs_say(street()) is None
+
+
+def test_a_run_checks_whether_the_clues_still_tell_open_streets(tmp_path, capsys):
+    bare, plate = seen("1", "out", "267", below=False), seen("1", "out", "267", below=True)
+    kinds = [([plate], [18, 20]), ([bare], [18, 20]), ([bare], [0, 20]), ([seen("1", "out")], [0, 20])]
+    records = [street(id=f"way/{n}@oneway", images=im, near=near, signs=[]) for n, (im, near) in enumerate(kinds)]
+    findings, out = tmp_path / "findings.json", tmp_path / "out"
+    findings.write_text(json.dumps({"stats": {}, "records": records}), encoding="utf-8")
+    assert cli.main(["tasks", "--findings", str(findings), "--out", str(out), "--no-images"]) == 0
+    said = capsys.readouterr().out
+    assert "1 tasks (1 oneway; priority 1 high" in said
+    assert "0: 0 of 1, 1: 0 of 0, 2: 0 of 0, 3+: 1 of 2" in said
+    written = json.loads((out / "findings.json").read_text(encoding="utf-8"))
+    assert [r["open"] for r in written["records"]] == [True, False, False, None]
+    assert written["no_task"] == {"oneways": {"“no entry” without a plate for bicycles": 2, "nothing speaks for it": 1}}
 
 
 @pytest.mark.parametrize(
