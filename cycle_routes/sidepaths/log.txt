@@ -1,0 +1,4 @@
+/home/runner/work/radluecken/radluecken/data/out/sidepaths.json: 681 sidepaths; no record for {'ring': 18, 'short': 616, 'no cycleway from end to end': 76, 'outside': 1, 'in another campaign': 1}
+a blue sign at the cycleways beside 376 of 681 roads
+images for 623 of 681 findings
+data/out/cycle_routes/sidepaths/tasks_sidepaths.ndjson: 681 tasks (681 on_road; priority 358 high, 106 medium, 217 low)
