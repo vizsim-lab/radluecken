@@ -217,7 +217,7 @@ def old(day, out):
         subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "-o", str(raw), url], check=True)
     subprocess.run(["osmium", "tags-filter", "--overwrite", "-o", str(few), str(raw), f"w/highway={ROADS}"], check=True)
     raw.unlink()
-    print(f"{few.stat().st_size / 1e6:.0f} MB of roads, state of {regions.osm_date(few)}", flush=True)
+    print(f"{few.stat().st_size / 1e6:.0f} MB of roads", flush=True)
     streets, _ = collected(out)
     cells = set()
     for r in streets:

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: probe
@@ -21,45 +22,13 @@ env:
   OSM_RUN: "51059932384"
 
 jobs:
-  boxes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
-      - uses: actions/cache/restore@v6
-        with:
-          path: data/movebis.parquet
-          key: movebis-${{ hashFiles('scripts/convert_movebis.py') }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v6
-        with:
-          path: data/osm
-          key: osm-${{ env.OSM_RUN }}
-          fail-on-cache-miss: true
-      - run: uv run --locked python scripts/oneway_study.py boxes "$PART/8" data/study
-        env:
-          PART: ${{ matrix.part }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: study-${{ matrix.part }}
-          path: data/study
-          overwrite: true
-          retention-days: 3
-
   old:
-    needs: boxes
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        day: ["180101", "190101", "200101", "210101"]
+        day: ["200101"]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -69,6 +38,8 @@ jobs:
           pattern: study-*
           merge-multiple: true
           path: data/study
+          run-id: 51525200404
+          github-token: ${{ github.token }}
       - run: uv run --locked python scripts/oneway_study.py old "$DAY" data/study
         env:
           DAY: ${{ matrix.day }}
@@ -96,6 +67,15 @@ jobs:
           pattern: study-*
           merge-multiple: true
           path: data/study
+          run-id: 51525200404
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: older-*
+          merge-multiple: true
+          path: data/study
+          run-id: 51525200404
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           pattern: older-*
