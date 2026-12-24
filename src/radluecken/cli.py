@@ -220,7 +220,7 @@ def tasks_(args):
             print(f"NO IMAGES: {error}")
     for r in others:
         if r["campaign"] == "oneways":
-            r["open"] = tasks.signs_say(r)
+            r["open"], r["clues"] = tasks.signs_say(r), tasks.clues(r)
     asked = [r for r in records if not tasks.no_task(r)]
     routed = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
     if routed and paths.OSM.exists():  # else they keep the ones they have
@@ -248,9 +248,7 @@ def tasks_(args):
 
 def _open_by_clues(records) -> str:
     """Whether tasks.clues still tells open streets from closed ones."""
-    from radluecken import tasks
-
-    known = [(min(max(tasks.clues(r), 0), 3), r["open"]) for r in records if r["open"] is not None]
+    known = [(min(max(r["clues"], 0), 3), r["open"]) for r in records if r["open"] is not None]
     of = {n: [is_open for clues, is_open in known if clues == n] for n in range(4)}
     return ", ".join(f"{n}{'+' if n == 3 else ''}: {sum(some)} of {len(some)}" for n, some in of.items())
 

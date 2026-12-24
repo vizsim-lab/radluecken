@@ -134,25 +134,68 @@ def bars(name: str, rows, credit: str = OSM, unit: str = "") -> None:
     save(fig, name, credit)
 
 
-def shares(name: str, values, credit: str) -> None:
-    """How many of the oneway streets have which share of riders against the direction, in steps of 5 %."""
-    fig = figure(4.3)
-    ax = fig.add_axes([0.012, 0.24, 0.956, 0.72])
-    steps = np.arange(5, 21)
-    count = Counter(min(int(value * 20 + 1e-9), 19) for value in values)
-    for step in steps[:-1].tolist():
-        ax.bar(step + 0.5, count[step], 0.92, color=RED if step >= 10 else QUIET, zorder=2)
-        write(ax, step + 0.5, count[step] + 2, str(count[step]), 14, "bold", ha="center")
-    ax.set(xlim=(4.9, 20.1), ylim=(0, max(count.values()) * 1.12), yticks=[])
-    ax.set_xticks(steps, [f"{step * 5} %" if step % 2 == 0 else "" for step in steps.tolist()])
-    for label in ax.get_xticklabels():
-        label.set(fontproperties=FONT["text"], fontsize=14, color=SOFT)
-    for side in ("left", "right", "top"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(CASING)
-    ax.tick_params(color=CASING)
-    write(ax, 1, -0.27, "Share of the riders who go against the direction", 15, transform=ax.transAxes, ha="right")
+def rates(name: str, title: str, panels, credit: str) -> None:
+    """Of how many streets the signs let bicycles in. Panels of (title, whether it helps to tell them, bins),
+    each bin a label and what the signs of its streets say."""
+    gap, top, foot, high = 0.5, 1.12, 0.98, 2.5
+    fig = figure(top + high + foot)
+    tall, bins = fig.get_figheight(), sum(len(some) for *_, some in panels)
+    step, left = (WIDE - 0.24 - gap * (len(panels) - 1)) / bins, 0.12
+    fig.text(0.012, 1 - 0.34 / tall, title, fontproperties=FONT["text"], fontsize=16, color=SOFT)
+    for heading, helps, some in panels:
+        wide = step * len(some)
+        ax = fig.add_axes([left / WIDE, foot / tall, wide / WIDE, high / tall])
+        left += wide + gap
+        for x, (label, answers) in enumerate(some):
+            share = sum(answers) / max(len(answers), 1)
+            ax.bar(x + 0.5, share, 0.8, color=RED if helps else QUIET, zorder=2)
+            write(ax, x + 0.5, share + 0.015, f"{share * 100:.0f} %", 16, "bold", ha="center")
+            write(ax, x + 0.5, -0.04, label, 14, ha="center", va="top")
+            write(ax, x + 0.5, -0.125, f"{len(answers)} streets", 11.5, color=SOFT, ha="center", va="top")
+        ax.plot([0.08, len(some) - 0.08], [0, 0], color=CASING, lw=1, zorder=3)
+        ax.set(xlim=(0, len(some)), ylim=(0, 0.8))
+        ax.axis("off")
+        write(ax, 0.08 / len(some), 1 + 0.14 / high, heading, 16, "bold", transform=ax.transAxes)
     save(fig, name, credit)
+
+
+def oneway_rates(records) -> None:
+    """What tells oneway streets that are open to bicycles from closed ones, by those whose signs are known."""
+    known = [r for r in records if r["open"] is not None]
+
+    def bins(value, *edges):
+        """Labels and streets between these edges."""
+        out = []
+        for low, end in zip((0, *edges), (*edges, 9)):
+            label = f"< {end * 100:.0f} %" if not low else f"> {low * 100:.0f} %"
+            label = f"{low * 100:.0f}–{end * 100:.0f} %" if low and end < 9 else label
+            out.append((label, [r["open"] for r in known if low <= value(r) < end]))
+        return out
+
+    def around(record):  # as in tasks.clues
+        return (record["near"][0] + 2) / (record["near"][1] + 5)
+
+    points = [min(max(r["clues"], 0), 3) for r in known]
+    rates(
+        "oneways-clues",
+        "Share of the streets that are open to bicycles, where the signs are known",
+        [
+            ("Wrong-way rides", False, bins(lambda r: r["share"], 0.35, 0.5)),
+            ("Open streets around it", True, bins(around, 0.3, 0.45, 0.6)),
+            (
+                "All clues together",
+                True,
+                [
+                    (
+                        "3 or more" if n == 3 else str(n) if n else "none",
+                        [r["open"] for r, p in zip(known, points) if p == n],
+                    )
+                    for n in range(4)
+                ],
+            ),
+        ],
+        f"{OSM}. {RIDES}. Signs: Mapillary",
+    )
 
 
 # --- Sketches ----------------------------------------------------------------
@@ -335,7 +378,8 @@ def main(results: Path) -> None:
         ],
         f"{OSM}. {RIDES}. Counted in 166 boxes that overlap, so some spots count twice",
     )
-    shares("oneways-shares", [r["share"] for r in found["oneways"]], RIDES)
+    oneway_rates([r for r in first["records"] if r["campaign"] == "oneways"])
+    bars("oneways-left-out", _left_out(total["oneways"], first["no_task"]["oneways"]), f"{OSM}. Signs: Mapillary")
 
     lets_in = [r for r in found["farm_tracks"] if r["id"] in _of_priority(tasks["farm_tracks"], "high")]
     others = [r for r in found["farm_tracks"] if r not in lets_in]
@@ -423,6 +467,12 @@ def main(results: Path) -> None:
 
 def _tasks(file: Path) -> list[dict]:
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
+
+
+def _left_out(tasks: int, no_task: dict[str, int]) -> list[tuple]:
+    """Rows for bars(): what became a task, and why the others did not."""
+    others = sorted(no_task.items(), key=lambda reason: -reason[1])
+    return [("Task on MapRoulette", tasks, True)] + [(f"{why[0].upper()}{why[1:]}", n, False) for why, n in others]
 
 
 def _of_priority(tasks: list[dict], priority: str) -> set[str]:
