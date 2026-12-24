@@ -18,10 +18,12 @@ PRIORITIES = ("high", "medium", "low")
 
 # --- Which findings are worth a task ----------------------------------------
 
-ANSWERED_YEARS = 6  # streets are opened to bicycles from time to time
+# Streets are opened to bicycles from time to time. Since November 2021 those with 30 km/h or less should be,
+# wherever there is room for it, before they only could (VwV-StVO, about sign 220).
+ANSWERED_YEARS = 5
+FAST_KMH = 50
 TEMPORARY = re.compile(r"bau(stelle|arbeit)|umbau|sanierung|umleitung|sperrung|einbahn", re.I)
 OPEN_AROUND = (0.3, 0.45, 0.6)  # shares of the streets around one, see clues()
-FAST_KMH = 50  # only streets with 30 km/h or less are opened as a rule
 
 
 def no_task(record) -> str | None:

@@ -170,7 +170,7 @@ def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
         assert tasks.no_task(record) is None and tasks.priority(record) == first
     closed = "“no entry” without a plate for bicycles"
     assert tasks.no_task(street(images=[bare])) == tasks.no_task(street(images=[bare, of_the_other_end])) == closed
-    assert tasks.no_task(street(images=[bare | {"date": "2020-12-18"}])) is None  # may have been opened since
+    assert tasks.no_task(street(images=[bare | {"date": "2021-12-18"}])) is None  # may have been opened since
     assert tasks.no_task(street(images=[of_the_other_end])) is None  # there the plate is missing now and then
     assert tasks.no_task(gap(images=[seen("1", "spot", "239")])) is None
 
