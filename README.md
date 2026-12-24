@@ -3,7 +3,7 @@
 Finds places in Germany where OpenStreetMap does not fit how people ride their bicycles, and turns them into **MapRoulette tasks**. The aim: better signed cycle routes, and routers that no longer go round.
 
 - **[All challenges on MapRoulette](https://maproulette.org/project/66827)**
-- **[Map with every spot of the public challenges](https://vizsim-lab.github.io/radluecken/)**, and whether it is settled
+- **[Map with every spot of all five challenges](https://vizsim-lab.github.io/radluecken/)**, and whether it is settled
 
 ![Five maps of Germany with a dot for every task: 525 gaps, 766 oneway streets, 142 closed farm tracks, 681 routes beside their cycleway, 321 missing cycleways](docs/images/overview.png)
 
@@ -16,8 +16,8 @@ The name of each one leads to its page: examples, how a spot is found, what was 
 | [**Gaps**](docs/gaps.md) | Many people rode here. Why do routers go round? | 525 | [57655](https://maproulette.org/challenge/57655) |
 | [**Oneway streets**](docs/oneways.md) | May bicycles go against the direction? | 766 | [57656](https://maproulette.org/challenge/57656) |
 | [**Closed farm tracks**](docs/farm-tracks.md) | Does the sign close them to bicycles, too? | 142 | [57661](https://maproulette.org/challenge/57661) |
-| [**Route beside the cycleway**](docs/sidepaths.md) | Does the cycle route belong on the cycleway? | 681 | [57662](https://maproulette.org/challenge/57662), unlisted |
-| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | [57667](https://maproulette.org/challenge/57667), unlisted |
+| [**Route beside the cycleway**](docs/sidepaths.md) | Does the cycle route belong on the cycleway? | 681 | [57662](https://maproulette.org/challenge/57662) |
+| [**Missing cycleway**](docs/missing-cycleways.md) | Is a cycleway missing beside the road? | 321 | [57667](https://maproulette.org/challenge/57667) |
 
 The first two start from rides: STADTRADELN (project MOVEBIS, TU Dresden), counted per street segment and direction. The other three compare the signed cycle routes in OSM with the tags of their ways. All of them use a fresh Geofabrik extract, and the traffic signs and images of Mapillary as evidence. Every changeset carries the hashtag of its campaign, so one can see what came of it.
 
@@ -31,8 +31,8 @@ Built after the campaigns of [vizsim/mapillary_trafficsigns](https://github.com/
 
 1. **Search:** Actions → *Search Germany* → Run workflow (about 90 minutes of runner time). After about half an hour the task files of the first two campaigns on the branch [`results`](../../tree/results) are new. Then *Cycle routes* does the same for the other three, in about six minutes. It uses the OSM data that the first one has prepared.
 2. **Token:** make one for API v3 at [maproulette.org/settings/tokens](https://maproulette.org/settings/tokens) (it starts with `mrt_`; the key of API v2 does not work), with the scopes `challenges:read` and `challenges:write`, and store it as the repository secret `MAPROULETTE_API_KEY`.
-3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then only people with the link see it.
-4. **Website:** Actions → *Website* puts the findings on a map, each with a link to its task and whether it is settled. A challenge is on it as soon as it is public. Runs every morning and after an upload. Needs Settings → Pages → Source: GitHub Actions.
+3. **Upload:** Actions → *Upload to MapRoulette*. `show` says what would happen, `upload` creates the challenge or brings it up to date, `publish` lists it publicly. Until then the search does not find it, but the page of its project shows it.
+4. **Website:** Actions → *Website* puts the findings on a map, each with a link to its task and whether it is settled. A challenge that is not public yet is marked as a preview. Runs every morning and after an upload. Needs Settings → Pages → Source: GitHub Actions.
 
 Optional secret `MAPILLARY_ACCESS_TOKEN` (starts with `MLY|`): every task then links to images instead of the Mapillary map: the newest one on which a sign close by was detected that decides the question, else one that looks at the spot. `samples.jpg` and `signs.jpg` beside the task files show some of the choice, to judge it by eye. Spots without an image are marked as “only with local knowledge” and come last. To add images or new texts to the last findings, run *Search Germany* with `only_tasks`.
 
@@ -70,7 +70,7 @@ Run the search and the upload again. MapRoulette matches tasks by id, which name
 - an open task whose spot is gone is closed
 - a new spot becomes a new task
 
-The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata. Its number in `campaigns.py` is only for the website.
+The upload stops when it would close more than half of the open tasks. The challenge of a campaign is found by its metadata. Its number in `campaigns.py` is for the website: with it the challenge is on the map.
 
 ## Licences
 

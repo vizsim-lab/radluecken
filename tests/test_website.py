@@ -14,9 +14,9 @@ AROUND = {"around": {"half": 110, "ways": [[1, 1, 0, 0, 10, 10]]}}
 RECORDS = [gap(**AROUND, place="Wedding, Berlin"), street(**AROUND)]
 SEEN = {"look_at": [{"number": "250", "metres": 6, "last_seen": "2025-02-23", "entrance": 0}]}
 ON_ROUTES = [track(**AROUND, **SEEN), road(**AROUND), stretch(**AROUND)]
-STATES = {
-    "gaps": {"way/1229552100@untagged": {"task": 7, "state": "not_an_issue"}},
-    "oneways": {"way/4381562@oneway": {"task": 8, "state": "open"}},
+ANSWERS = {
+    "gaps": {"public": True, "tasks": {"way/1229552100@untagged": {"task": 7, "state": "not_an_issue"}}},
+    "oneways": {"public": True, "tasks": {"way/4381562@oneway": {"task": 8, "state": "open"}}},
 }
 
 
@@ -25,10 +25,11 @@ def read(path):
 
 
 def test_every_spot_links_to_its_task(tmp_path):
-    website.build(RECORDS, tmp_path / "site", STATES, date(2026, 12, 22))
+    website.build(RECORDS, tmp_path / "site", ANSWERS, date(2026, 12, 22))
     data = read(tmp_path / "site" / "spots.json")
     assert (data["osm"], data["asked"]) == ("2026-12-19", "2026-12-22")
-    assert data["challenges"] == [CAMPAIGNS["gaps"].challenge, CAMPAIGNS["oneways"].challenge, None, None, None]
+    first, second = ({"id": CAMPAIGNS[c].challenge, "public": True} for c in ("gaps", "oneways"))
+    assert data["challenges"] == [first, second, None, None, None]
     by_id = {s["id"]: s for s in data["spots"]}
     first, second = by_id["way/1229552100@untagged"], by_id["way/4381562@oneway"]
     assert (first["task"], first["state"], first["campaign"], first["place"]) == (
@@ -45,8 +46,8 @@ def test_every_spot_links_to_its_task(tmp_path):
 
 
 def test_a_spot_that_is_not_on_maproulette_is_left_out(tmp_path):
-    states = {"gaps": {}, "oneways": STATES["oneways"]}
-    spots = website.build(RECORDS + ON_ROUTES, tmp_path / "site", states, None)
+    answers = ANSWERS | {"gaps": {"public": True, "tasks": {}}}
+    spots = website.build(RECORDS + ON_ROUTES, tmp_path / "site", answers, None)
     assert [s["id"] for s in spots] == ["way/4381562@oneway"]
     with pytest.raises(ValueError, match="no spots"):
         website.build(RECORDS, tmp_path / "site", {}, None)
@@ -67,22 +68,28 @@ def test_what_the_page_needs_of_a_spot_on_a_cycle_route(tmp_path):
     assert sum("route" in d for d in details.values()) == 2
 
 
-def test_only_public_challenges_are_on_the_page(tmp_path, monkeypatch, capsys):
+def test_a_challenge_that_is_not_public_yet_is_a_preview(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(paths, "OUT", tmp_path)
     monkeypatch.setattr(paths, "ROUTES", tmp_path / "cycle_routes")
     files = {"findings.json": RECORDS} | {f"cycle_routes/{r['campaign']}/findings.json": [r] for r in ON_ROUTES}
     for name, records in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(json.dumps({"records": records}), encoding="utf-8")
-    tasks = {CAMPAIGNS[r["campaign"]].challenge: {r["id"]: {"task": 9, "state": "open"}} for r in RECORDS + ON_ROUTES}
-    hidden = CAMPAIGNS["sidepaths"].challenge
-    monkeypatch.setattr(website, "ask_maproulette", lambda challenge: None if challenge == hidden else tasks[challenge])
+    answers = {
+        CAMPAIGNS[r["campaign"]].challenge: {
+            "public": r["campaign"] != "sidepaths",
+            "tasks": {r["id"]: {"task": 9, "state": "open"}},
+        }
+        for r in RECORDS + ON_ROUTES
+    }
+    answers[CAMPAIGNS["farm_tracks"].challenge] = None  # deleted on MapRoulette
+    monkeypatch.setattr(website, "ask_maproulette", answers.get)
     assert cli.main(["website", "--out", str(tmp_path / "site")]) == 0
     said = capsys.readouterr().out
-    assert "sidepaths: no public challenge" in said and "4 of 5 spots" in said
+    assert "farm_tracks: no challenge" in said and "sidepaths: not public yet" in said and "4 of 5 spots" in said
     data = read(tmp_path / "site" / "spots.json")
-    assert {s["campaign"] for s in data["spots"]} == {0, 1, 2, 4}
-    assert [bool(c) for c in data["challenges"]] == [True, True, True, False, True]
+    assert [c and c["public"] for c in data["challenges"]] == [True, True, None, False, True]
+    assert [s["campaign"] for s in data["spots"]][-1] == 3  # after all that one can work on
 
 
 def test_an_answered_question_is_no_spot(tmp_path):
@@ -115,11 +122,15 @@ def test_all_pages_of_tasks_are_asked_for(monkeypatch):
         return type("Response", (), {"raise_for_status": lambda _: None, "json": lambda _: body})()
 
     monkeypatch.setattr(website.requests.Session, "get", get)
-    found = website.ask_maproulette(57, per_page=2)
+    answer = website.ask_maproulette(57, per_page=2)
+    found = answer["tasks"]
+    assert answer["public"]
     assert [found[f"way/{n}@untagged"]["state"] for n in range(5)] == ["open", "fixed", "not_an_issue", "open", "open"]
     assert found["way/3@untagged"]["task"] == 103
     challenge["enabled"] = False
-    assert website.ask_maproulette(57) is None  # only people with the link see it
+    assert not website.ask_maproulette(57)["public"]
+    challenge["deleted"] = True
+    assert website.ask_maproulette(57) is None
 
 
 def test_the_page_asks_nobody_else():

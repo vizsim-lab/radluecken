@@ -336,16 +336,18 @@ def website_(args):
 
     files = args.findings or [paths.OUT / "findings.json", *sorted(paths.ROUTES.glob("*/findings.json"))]
     records = [r for file in files for r in json.loads(file.read_text(encoding="utf-8"))["records"]]
-    states = None
+    answers = None
     if not args.offline:
-        states = {}
+        answers = {}
         for campaign, settings in CAMPAIGNS.items():
-            found = website.ask_maproulette(settings.challenge) if settings.challenge else None
-            if found is None:
-                print(f"{campaign}: no public challenge, so not on the page")
-            else:
-                states[campaign] = found
-    spots = website.build(records, args.out, states, None if args.offline else datetime.now(UTC).date())
+            answer = website.ask_maproulette(settings.challenge) if settings.challenge else None
+            if answer is None:
+                print(f"{campaign}: no challenge, so not on the page")
+                continue
+            if not answer["public"]:
+                print(f"{campaign}: not public yet, so marked as a preview")
+            answers[campaign] = answer
+    spots = website.build(records, args.out, answers, None if args.offline else datetime.now(UTC).date())
     settled = sum(s["state"] != "open" for s in spots)
     print(f"{args.out}: {len(spots)} of {len(records)} spots, {settled} of them settled")
     return 0

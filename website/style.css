@@ -80,6 +80,7 @@ main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); alig
 #open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 6px; background: var(--blue); color: #fff; font-weight: 600; text-decoration: none; }
 #open:hover { text-decoration: underline; }
 #stand { color: var(--soft); }
+#preview { margin: 0 20px 14px; padding: 10px 14px; border-inline-start: 4px solid #7a3fb0; background: var(--panel); }
 #sketch { display: block; width: 100%; height: min(46vh, 430px); background: var(--panel); }
 #key { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 20px; font-size: 14px; color: var(--soft); border-bottom: 1px solid var(--line); }
 #key i { display: inline-block; width: 26px; height: 0; border-top: 4px solid var(--street); vertical-align: 4px; margin-inline-end: 7px; }
@@ -106,7 +107,8 @@ footer { position: relative; padding: 16px var(--side) 28px; font-size: 14px; co
 footer p { margin: 0 0 6px; max-width: 110ch; }
 
 @media (max-width: 820px) {
-  #sums { column-gap: 18px; }
+  #sums { column-gap: 18px; align-items: start; }
+  #sums dt { max-width: 7.5em; line-height: 1.25; }
   #filters .search { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 4px; }
   #query { width: 100%; }
   #toggle { display: block; }

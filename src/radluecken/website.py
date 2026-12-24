@@ -2,7 +2,7 @@
 
 The page is in website/ and needs no build step. `build` copies it and writes its data: spots.json
 for the map and the list, and the details in one file per degree, loaded when a spot is opened.
-A challenge is on it as soon as it is public on MapRoulette.
+All challenges are on it. One that is not public on MapRoulette yet is marked as a preview.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ API = "https://maproulette.org/api/v2"  # v3 does not list the tasks of a challe
 SETTLED = {1: "fixed", 2: "not_an_issue", 5: "already_fixed", 6: "cant_complete"}
 
 
-def ask_maproulette(challenge: int, per_page: int = 500) -> dict[str, dict] | None:
-    """Number and state of every task of a challenge, by the id of its spot, None unless the challenge is
-    public. Needs no token."""
+def ask_maproulette(challenge: int, per_page: int = 500) -> dict | None:
+    """Whether a challenge is public, and number and state of every task, by the id of its spot. None if the
+    challenge has been deleted. Needs no token."""
     session = requests.Session()
     retry = Retry(total=4, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
     session.mount("https://", requests.adapters.HTTPAdapter(max_retries=retry))
@@ -41,25 +41,26 @@ def ask_maproulette(challenge: int, per_page: int = 500) -> dict[str, dict] | No
         return r.json()
 
     about = get("")
-    if about["deleted"] or not about["enabled"]:
+    if about["deleted"]:
         return None
     found, page = {}, 0
     while True:
         answer = get("/tasks", limit=per_page, page=page)
         found |= {t["name"]: {"task": t["id"], "state": SETTLED.get(t["status"], "open")} for t in answer}
         if len(answer) < per_page:
-            return found
+            return {"public": about["enabled"], "tasks": found}
         page += 1
 
 
-def build(records, out: Path, states: dict | None = None, asked: date | None = None) -> list[dict]:
+def build(records, out: Path, answers: dict | None = None, asked: date | None = None) -> list[dict]:
     """Write the website to `out` and return its spots.
 
-    With `states` (of the public campaigns, each by the id of the spot) only spots that are on MapRoulette
-    are shown: a search may have found others that nobody has uploaded yet. Without, all are shown and none
-    links to a task.
+    With `answers` (what `ask_maproulette` says, by campaign) only spots that are on MapRoulette are shown: a
+    search may have found others that nobody has uploaded yet. Without, all are shown and none links to a task.
     """
-    if states is not None:
+    states = {campaign: answer["tasks"] for campaign, answer in (answers or {}).items()}
+    public = dict.fromkeys(SHOWN, True) if answers is None else {c: a["public"] for c, a in answers.items()}
+    if answers is not None:
         records = [r for r in records if r["id"] in states.get(r["campaign"], {})]
     records = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
     if not records:
@@ -84,17 +85,19 @@ def build(records, out: Path, states: dict | None = None, asked: date | None = N
                 "image": bool(r.get("images")),
                 "state": "open",
             }
-            | (states or {}).get(r["campaign"], {}).get(r["id"], {})
+            | states.get(r["campaign"], {}).get(r["id"], {})
         )
         details.setdefault(f"{math.floor(r['lon'])}_{math.floor(r['lat'])}", []).append(_detail(r))
-    # Those with rides come first, there one can see how many people a spot is about.
-    spots.sort(key=lambda s: (s["priority"], -(s["rides"] or 0), -s["length"], s["id"]))
+    # Previews come last. Of the others those with rides come first: one can see how many people they are about.
+    spots.sort(
+        key=lambda s: (not public[SHOWN[s["campaign"]]], s["priority"], -(s["rides"] or 0), -s["length"], s["id"])
+    )
     _write(
         out / "spots.json",
         {
             "osm": min(r["as_of"] for r in records),
             "asked": asked.isoformat() if asked else None,
-            "challenges": [CAMPAIGNS[c].challenge if states is None or c in states else None for c in SHOWN],
+            "challenges": [{"id": CAMPAIGNS[c].challenge, "public": public[c]} if c in public else None for c in SHOWN],
             "spots": spots,
         },
     )
