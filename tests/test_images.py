@@ -140,7 +140,8 @@ def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it(monkeypatch
     assert end("right 5") == ("right 5", True)  # it hangs on one side of the street only
     assert end(not_there=("left 9", "left 8", "left 7", "right 5")) == ("left 9", None)
     monkeypatch.setattr(images, "other_plates", lambda: {"left 6": "Linienverkehr frei"})  # what someone has read
-    assert end("left 9", "left 8", "left 7") == ("left 6", False)
+    assert end("left 9", "left 8", "left 7") == ("left 9", False)
+    assert end("right 5") == ("right 5", False)
 
 
 def test_without_a_detected_sign_the_view_into_the_street():

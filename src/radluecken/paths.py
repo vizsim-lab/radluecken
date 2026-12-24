@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Germany as one polygon, from vizsim/mapillary_trafficsigns (OSM, ODbL).
 BOUNDARY = ROOT / "resources" / "OSMB-germany.geojson.gz"
-# Plates below "no entry" that are not for bicycles, by image, as someone has read them.
+# What hangs below "no entry" and is not for bicycles though it looks like a plate, by image, as someone has seen it.
 OTHER_PLATES = ROOT / "resources" / "other-plates.csv"
 
 WEBSITE = ROOT / "website"  # the page without its data (website.py)

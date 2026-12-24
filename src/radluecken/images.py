@@ -213,7 +213,7 @@ def looks(side: str, number: str | None, travel: float) -> list[float]:
 def _of_gate(record, side, of_sign, around, plate_below):
     gates = record["gates"][side]
     for numbers in AT_GATE[side]:
-        found = []
+        found, for_others = [], False
         for sign in _signs(record):
             number, lon, lat = sign["number"], sign["lon"], sign["lat"]
             seen = []
@@ -222,11 +222,13 @@ def _of_gate(record, side, of_sign, around, plate_below):
                     seen += _seen(of_sign.get(sign["id"]) or [], lon, lat, looks(side, number, travel))
             if seen:
                 seen.sort(key=lambda s: s[0], reverse=True)
+                for_others |= any(str(image["id"]) in other_plates() for _, image in seen)
                 below, merit, image = _vote(seen, number, plate_below) if number in CLASS else (None, *seen[0])
                 found.append((below is True, merit, image, number, below))
         if found:  # of several signs one with a plate
             _, _, image, number, below = max(found, key=lambda f: f[:2])
-            return _entry(image, side, number, below)
+            # Often one sign hangs on each side, with the same plate, so what was read on one holds for both.
+            return _entry(image, side, number, below and not for_others)
     found = []
     for lon, lat, travel in gates:
         found += _seen(around(lon, lat), lon, lat, looks(side, None, travel), within=40, detected=False)
@@ -234,11 +236,7 @@ def _of_gate(record, side, of_sign, around, plate_below):
 
 
 def _vote(seen, number, plate_below) -> tuple:
-    """Whether a plate hangs below a sign, by most of its best images, and the best that shows it so.
-    Unless someone has looked at one of its images and seen that the plate is not for bicycles."""
-    for merit, image in seen:
-        if str(image["id"]) in other_plates():
-            return False, merit, image
+    """Whether a plate hangs below a sign, by most of its best images, and the best that shows it so."""
     votes = [(plate_below(image, number), merit, image) for merit, image in seen[:VOTES]]
     yes, no = ([v for v in votes if v[0] is answer] for answer in (True, False))
     return ((no if len(no) > len(yes) else yes) or votes)[0]
@@ -246,9 +244,9 @@ def _vote(seen, number, plate_below) -> tuple:
 
 @cache
 def other_plates() -> dict[str, str]:
-    """Image -> what the plate says that hangs below "no entry" there, for those that are not for bicycles."""
+    """Image -> what hangs below "no entry" there, as far as someone has seen that it is not for bicycles."""
     with open(paths.OTHER_PLATES, encoding="utf-8", newline="") as f:
-        return {row["image"]: row["plate"] for row in csv.DictReader(f)}
+        return {row["image"]: row["below"] for row in csv.DictReader(f)}
 
 
 def best(images, lon: float, lat: float, look=None, within: float = 60, detected: bool = True):
