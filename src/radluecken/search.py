@@ -13,8 +13,6 @@ from concurrent.futures.process import BrokenProcessPool
 from datetime import date
 from pathlib import Path
 
-import shapely
-
 from radluecken import findings, gaps, network, oneway, regions, verify
 
 RIDES_AROUND_M = 3000.0  # rides go on beyond the box, else paths would end at its edge
@@ -89,7 +87,7 @@ def search_box(box, pbf: Path, ids, rides, area, places, as_of: date, min_rides:
     net = network.read_pbf(pbf, ids)
     groups, stats = gaps.find(net, rides, area)
     records, dropped = findings.from_gaps(groups, net, as_of, min_rides)
-    records += findings.from_oneways(oneway.find(net, rides, shapely.contains_xy(area, rides.x, rides.y)), net, as_of)
+    records += findings.from_oneways(oneway.find(net, rides, area), net, as_of)
     records = [r for r in records if box.holds(r["lon"], r["lat"])]
     if records:
         tiles = pbf.with_name(f"{box.key}-valhalla")

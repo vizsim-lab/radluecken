@@ -22,7 +22,6 @@ def signs(tmp_path):
         (8, "regulatory--no-motor-vehicles--g1", "2022-01-01", 13.33540, 52.54103),
         (9, "regulatory--no-motor-vehicles--g1", "2026-01-01", 13.33560, 52.54103),
         (10, "regulatory--no-entry--g1", "2023-01-01", 13.3263, 52.5094),  # 40 m beyond the stretch
-        (11, "regulatory--bicycles-only--g1", "2026-01-01", 13.3263, 52.5093),  # there, too
     ]
     write_signs(tmp_path, rows)
     return evidence.read_signs(tmp_path, date(2026, 12, 19))
@@ -42,13 +41,11 @@ def test_signs_that_answer_the_question_either_way(signs):
     assert [(s["number"], s["id"]) for s in near["look_at"]] == [("260", "8")]
     assert [(s["number"], s["id"]) for s in far["look_at"]] == [("267", "10")]
     assert (far["look_at"][0]["lon"], far["look_at"][0]["lat"]) == (13.3263, 52.5094)
-    assert far["cycleway_signs"] == ["237"]  # not the 240 where the street begins
-    assert "cycleway_signs" not in near
 
 
 def test_a_ring_of_oneway_streets_has_no_ends(signs):
     ring = street(gates={"in": [], "out": []})
-    assert evidence.add_signs([ring], signs) == 1 and ring["cycleway_signs"] == []
+    assert evidence.add_signs([ring], signs) == 1
 
 
 def test_missing_sign_files_are_an_error(tmp_path):

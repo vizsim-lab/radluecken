@@ -755,8 +755,8 @@ def _what_happened(record) -> str:
         share = f"{record['share'] * 100:.0f} %"
         return (
             f"**{record['against']} von {record['rides']} Radfahrten ({share})** gingen hier entgegen der "
-            "Einbahnrichtung. In OSM steht nichts dazu, ob das erlaubt ist, deshalb lassen Fahrrad-Router nur "
-            "eine Richtung zu."
+            "Einbahnrichtung, ob auf der Straße oder auf dem Gehweg, sagen die Daten nicht. In OSM steht nichts dazu, "
+            "ob das erlaubt ist, deshalb lassen Fahrrad-Router nur eine Richtung zu."
         )
     route = record["route"]
     rides = f"**{record['rides']} Radfahrten** gingen hier durch (beide Richtungen)."
@@ -844,15 +844,11 @@ WITH_PLATE = {
     "Ist es „Radverkehr im Gegenverkehr“?",
 }
 WITHOUT_PLATE = {
-    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt, ohne Schild darunter. Ist das noch so, auch am Schild "
+    "267": "Hier wurde „Verbot der Einfahrt“ (267) erkannt, ohne Zusatzschild. Ist das noch so, auch am Schild "
     "gegenüber?",
-    "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter. "
+    "220-10": "Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Zusatzschild für Räder. "
     "Es kommt also auf das andere Ende der Straße an.",
 }
-BESIDE_CYCLEWAY = (
-    "Hier wurde „Verbot der Einfahrt“ (267) erkannt, ohne Schild darunter, in der Nähe aber ein Radweg-Schild "
-    "({signs}). Führt ein Radweg gegen die Einbahnrichtung, der in OSM fehlt?"
-)
 for texts in (SHOWS, WITH_PLATE, WITHOUT_PLATE):
     texts["220-20"] = texts["220-10"]
 VIEW = {
@@ -889,8 +885,6 @@ def _image_line(record) -> str:
     for image in record.get("images") or []:
         sign, texts = image["sign"], {True: WITH_PLATE, False: WITHOUT_PLATE}.get(image.get("below"), SHOWS)
         shows = texts.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
-        if sign == "267" and texts is WITHOUT_PLATE and record.get("cycleway_signs"):
-            shows = BESIDE_CYCLEWAY.format(signs=", ".join(record["cycleway_signs"]))
         taken = f"Aufgenommen am **{_date(image['date'])}**."
         lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({_photo(record, image)}){BR}\n({shows} {taken})")
     lines = lines or [_photo_map(record)]

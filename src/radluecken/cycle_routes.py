@@ -21,7 +21,7 @@ import osmium
 import shapely
 
 from radluecken import classify, findings, regions, rules
-from radluecken.findings import SHOWN_TAGS, TO_DEGREES, TO_METRES
+from radluecken.findings import KEPT_TAGS, TO_DEGREES, TO_METRES
 
 KEEP = frozenset(k for k in rules.KEYS if not k.startswith("_")) | frozenset(
     "name ref footway crossing service construction foot motor_vehicle traffic_sign note fixme description "
@@ -403,7 +403,7 @@ def _record(ways: Ways, spot, routes: Routes, at, true, as_of) -> dict:
                 "kind": classify.ACCESS,
                 "metres": round(float(ways.length[i]), 1),
                 "name": ways.tags[i].get("name"),
-                "tags": {k: ways.tags[i][k] for k in SHOWN_TAGS if k in ways.tags[i]},
+                "tags": {k: ways.tags[i][k] for k in KEPT_TAGS if k in ways.tags[i]},
             }
             for i in spot
         ],

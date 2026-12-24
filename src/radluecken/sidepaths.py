@@ -22,7 +22,7 @@ import shapely
 
 from radluecken import findings, regions, rules
 from radluecken.cycle_routes import Routes, Ways, in_a_row, read_routes_file, read_ways, verdict, ways_around
-from radluecken.findings import SHOWN_TAGS
+from radluecken.findings import KEPT_TAGS
 
 KIND = "on_road"
 REACH_M = 40.0  # from the road to its cycleway
@@ -338,7 +338,7 @@ def _record(roads: Roads, chain, length: float, beside: dict[bool, Beside], true
             "kind": KIND,
             "metres": round(float(metres), 1),
             "name": tags.get("name"),
-            "tags": {k: tags[k] for k in SHOWN_TAGS if k in tags},
+            "tags": {k: tags[k] for k in KEPT_TAGS if k in tags},
         }
 
     relations, on_road = [], set().union(*(roads.relations(i) for i in mine))

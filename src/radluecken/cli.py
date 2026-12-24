@@ -218,7 +218,7 @@ def tasks_(args):
             print(f"images for {images.add_images(records, token)} of {len(records)} findings")
         except ValueError as error:  # a token for something else
             print(f"NO IMAGES: {error}")
-    asked = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
+    asked = [r for r in records if not tasks.no_task(r)]
     routed = [r for r in asked if r["campaign"] not in ("gaps", "oneways")]
     if routed and paths.OSM.exists():  # else they keep the ones they have
         cycle_routes.add_surroundings(routed, regions.Osm(paths.OSM), paths.WORK / "surroundings")
@@ -235,9 +235,8 @@ def tasks_(args):
         file = args.out / f"tasks_{campaign}.ndjson"
         tasks.write(features, file)
         print(f"{file}: {_summary(features)}")
-        if len(features) < len(wanted):
-            why = "no sign known" if campaign == "farm_tracks" else "“no entry” without a plate for bicycles"
-            print(f"  no task for {len(wanted) - len(features)} more: {why}")
+        for why, n in Counter(filter(None, map(tasks.no_task, wanted))).most_common():
+            print(f"  no task for {n} more: {why}")
     return 0
 
 

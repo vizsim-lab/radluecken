@@ -9,20 +9,26 @@ detected sign it is an image from where that sign could be read, else one that l
 from __future__ import annotations
 
 import base64
+import csv
 import math
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from itertools import pairwise
 
 import mapbox_vector_tile
 import requests
 import shapely
+from shapely import affinity
 from shapely.geometry import shape
 
+from radluecken import paths
+
 GRAPH_URL = "https://graph.mapillary.com/"
-FIELDS = "id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano"
+FIELDS = "id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano,width,height"
 AROUND_M = 35.0  # half the side of the box in which images are looked for
 
 FAR_M = 30.0  # nothing on a sign can be read from further away
@@ -155,15 +161,36 @@ def _of_cycleways(record, of_sign, around) -> list:
 # Below "no entry" and the oneway sign: open to bicycles.
 PLATES = ("1022-10", "1000-33")
 # The signs that can carry one, as Mapillary calls them. It seldom reads which plate hangs below, but
-# nearly always marks that there is one. Other signs, like "no stopping", it does read.
+# nearly always marks that something does.
 CLASS = {
     "267": "regulatory--no-entry--",
     "220-10": "regulatory--one-way-left--",
     "220-20": "regulatory--one-way-right--",
 }
 SOME_SIGN = "object--traffic-sign--front"
-OTHER_SIGNS = ("regulatory--", "warning--", "information--")
-FOR_BICYCLES = re.compile("bicycl|bike")
+OTHER_SIGNS = ("regulatory--", "warning--", "information--", "complementary--")
+
+
+@dataclass(frozen=True)
+class Plate:
+    """What a plate looks like against the sign above it. Below two of three oneway signs hangs something else,
+    mostly "no stopping", which is round, or the small signs of hydrants and pipes."""
+
+    flat: float  # how much wider than high the sign is
+    wide: tuple[float, float]  # the plate as shares of the width of the sign
+    high: tuple[float, float]  # and of its height
+    below: float  # how far below the sign it may begin
+    full: float  # how much of the smallest rectangle around it it fills, a circle 0.79
+    bicycles: re.Pattern  # what Mapillary may have read that lets bicycles in
+
+
+PLATE_BELOW = {
+    # The sign of a cycleway right below "no entry" is as good as a plate.
+    "267": Plate(1, (0.48, 1.2), (0.33, 1.3), 0.15, 0.77, re.compile("^(?!.*no-bicycles).*(bicycl|bike)")),
+    "220": Plate(8 / 3, (0.47, 1.1), (0.8, 1.75), 0.35, 0.85, re.compile("^complementary--.*(bicycl|bike)")),
+}
+OVERLAP, ASIDE = 0.25, 0.4  # how far it may reach into the sign, and hang beside its middle
+AS_A_CIRCLE, FULL = 0.9, 0.88  # what is that high for its width has to be a clear rectangle
 # What can hang where one drives out of a oneway street and where one drives in, the best first.
 AT_GATE = {"out": (("1022-10",), ("267",)), "in": (("1000-33", "1022-10"), ("220-10", "220-20"))}
 
@@ -207,10 +234,21 @@ def _of_gate(record, side, of_sign, around, plate_below):
 
 
 def _vote(seen, number, plate_below) -> tuple:
-    """Whether a plate hangs below a sign, by most of its best images, and the best that shows it so."""
-    votes = [(plate_below(image["id"], number), merit, image) for merit, image in seen[:VOTES]]
+    """Whether a plate hangs below a sign, by most of its best images, and the best that shows it so.
+    Unless someone has looked at one of its images and seen that the plate is not for bicycles."""
+    for merit, image in seen:
+        if str(image["id"]) in other_plates():
+            return False, merit, image
+    votes = [(plate_below(image, number), merit, image) for merit, image in seen[:VOTES]]
     yes, no = ([v for v in votes if v[0] is answer] for answer in (True, False))
     return ((no if len(no) > len(yes) else yes) or votes)[0]
+
+
+@cache
+def other_plates() -> dict[str, str]:
+    """Image -> what the plate says that hangs below "no entry" there, for those that are not for bicycles."""
+    with open(paths.OTHER_PLATES, encoding="utf-8", newline="") as f:
+        return {row["image"]: row["plate"] for row in csv.DictReader(f)}
 
 
 def best(images, lon: float, lat: float, look=None, within: float = 60, detected: bool = True):
@@ -342,27 +380,35 @@ class Mapillary:
     def plate_below(self, image, number: str) -> bool | None:
         """Whether a plate hangs right below the largest sign of this number, one that may be for bicycles.
         None: that sign is not there."""
-        answer = self._get(f"{image}/detections", {"fields": "value,geometry"}) or {}
-        boxes = [(d["value"], _box(d["geometry"])) for d in answer.get("data") or []]
-        signs = [box for value, box in boxes if value.startswith(CLASS[number])]
+        answer = self._get(f"{image['id']}/detections", {"fields": "value,geometry"}) or {}
+        shapes = [(d["value"], _outline(d["geometry"], image)) for d in answer.get("data") or []]
+        signs = [shape for value, shape in shapes if value.startswith(CLASS[number])]
         if not signs:
             return None
-        left, top, right, bottom = max(signs, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-        size = (bottom - top) * (1 if number == "267" else 2.5)  # the oneway sign is flat, a plate is not
-        below = [
-            (value, box)
-            for value, box in boxes
-            if abs(_middle(box)[0] - (left + right) / 2) < 0.6 * (right - left)
-            and box[1] < bottom + 0.8 * size
-            and box[3] > bottom + 0.25 * size
-        ]
-        others = [b for value, b in below if value.startswith(OTHER_SIGNS) and not FOR_BICYCLES.search(value)]
-        return any(
-            value.startswith("complementary--")
-            or FOR_BICYCLES.search(value) is not None
-            or (value.startswith(SOME_SIGN) and not any(_covers(other, box) for other in others))
-            for value, box in below
-        )
+        left, top, right, bottom = max(signs, key=lambda s: shapely.box(*s.bounds).area).bounds
+        plate, wide, high = PLATE_BELOW[number[:3]], right - left, bottom - top
+        others = [s for value, s in shapes if value.startswith(OTHER_SIGNS) and not plate.bicycles.search(value)]
+
+        def fits(value, shape) -> bool:
+            west, begins, east, ends = shape.bounds
+            if not (-OVERLAP <= (begins - bottom) / high <= plate.below):
+                return False
+            if abs((west + east) / 2 - (left + right) / 2) > ASIDE * wide:
+                return False
+            if plate.bicycles.search(value):
+                return True
+            across, down = (east - west) / wide, (ends - begins) / high
+            # Seen from the side a circle gets narrower, too, but as much as the sign above it.
+            full = plate.full if down / across <= AS_A_CIRCLE * plate.flat else FULL
+            return (
+                value.startswith(SOME_SIGN)
+                and plate.wide[0] <= across <= plate.wide[1]
+                and plate.high[0] <= down <= plate.high[1]
+                and shape.area >= full * shape.minimum_rotated_rectangle.area
+                and not any(_covers(other, shape) for other in others)
+            )
+
+        return any(fits(value, shape) for value, shape in shapes if not shape.is_empty)
 
     def _get(self, what, params, tries=5):
         """The answer; None when what was asked for does not exist. A refused token ends the run."""
@@ -383,17 +429,15 @@ class Mapillary:
         raise RuntimeError(f"Mapillary does not answer: {error}")
 
 
-def _box(geometry: str) -> tuple:
-    """Left, top, right, bottom of a detection, which comes as a vector tile laid over the image."""
+def _outline(geometry: str, image):
+    """The outline of a detection. It comes as a square vector tile laid over the image, whatever shape that has."""
     layers = mapbox_vector_tile.decode(base64.b64decode(geometry), default_options={"y_coord_down": True})
-    return shapely.total_bounds([shape(f["geometry"]) for layer in layers.values() for f in layer["features"]])
+    outline = shapely.union_all(
+        [shapely.make_valid(shape(f["geometry"])) for layer in layers.values() for f in layer["features"]]
+    )
+    return affinity.scale(outline, image.get("width") or 1, image.get("height") or 1, origin=(0, 0))
 
 
-def _middle(box) -> tuple:
-    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-
-
-def _covers(box, other) -> bool:
-    """Whether the middle of the other box lies in this one."""
-    x, y = _middle(other)
-    return bool(box[0] <= x <= box[2] and box[1] <= y <= box[3])
+def _covers(shape, other) -> bool:
+    """Whether the middle of the other shape lies in the box around this one."""
+    return shapely.box(*shape.bounds).contains(shapely.box(*other.bounds).centroid)

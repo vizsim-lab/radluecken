@@ -47,6 +47,7 @@ def street(**changes):
         "along": 62,
         "against": 38,
         "share": 0.38,
+        "near": [5, 15],
         "length": 120,
         "route": {"start": [13.326, 52.509], "end": [13.325, 52.508], "ridden": 120, "now": 700},
         "elements": [
@@ -56,7 +57,7 @@ def street(**changes):
                 "kind": "oneway",
                 "metres": 120.0,
                 "name": "Steinplatz",
-                "tags": {"highway": "residential", "oneway": "yes"},
+                "tags": {"highway": "residential", "oneway": "yes", "maxspeed": "30"},
                 "edited": "2025-01-01",
             }
         ],

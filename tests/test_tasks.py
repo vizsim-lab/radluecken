@@ -158,27 +158,52 @@ def test_the_images_of_a_oneway_street_say_which_end_they_show():
 def test_what_hangs_at_its_ends_decides_about_a_oneway_street():
     bare, plate = seen("1", "out", "267", below=False), seen("1", "out", "267", below=True)
     of_the_other_end = seen("2", "in", "220-20", below=False)
-    route = {"routes": ["D8"]}
-    assert tasks.priority(street(images=[plate, of_the_other_end])) == "high"
-    assert tasks.priority(street(images=[of_the_other_end], **route)) == "low"
-    assert tasks.priority(street(images=[seen("1", "out")])) == "medium"
-    assert tasks.priority(street(images=[seen("1", "out")], **route)) == "high"
-    assert tasks.priority(street(images=[seen("1", "street")])) == "low"
+    plate_there = seen("2", "in", "220-20", below=True)
     close_by = {"signs": [{"number": "1022-10", "metres": 5, "last_seen": "2026-01-01", "id": "1"}]}
-    assert tasks.priority(street(images=[seen("1", "out")], **close_by)) == "high"
-    assert tasks.priority(street(images=[bare], **close_by)) == "medium"
+    unlikely = {"near": [0, 20]}  # does not matter where a sign speaks for it
+    for record, first in (
+        (street(images=[plate, of_the_other_end], **unlikely), "high"),
+        (street(images=[bare, plate_there], **unlikely), "high"),
+        (street(images=[seen("1", "out")], **close_by, **unlikely), "high"),
+        (street(images=[bare], **close_by, **unlikely), "medium"),  # the plate may be about another street
+    ):
+        assert tasks.no_task(record) is None and tasks.priority(record) == first
+    closed = "“no entry” without a plate for bicycles"
+    assert tasks.no_task(street(images=[bare])) == tasks.no_task(street(images=[bare, of_the_other_end])) == closed
+    assert tasks.no_task(street(images=[bare | {"date": "2020-12-18"}])) is None  # may have been opened since
+    assert tasks.no_task(street(images=[of_the_other_end])) is None  # there the plate is missing now and then
+    assert tasks.no_task(gap(images=[seen("1", "spot", "239")])) is None
 
-    assert tasks.answered(street(images=[bare])) and tasks.answered(street(images=[bare, of_the_other_end]))
-    assert not tasks.answered(street(images=[plate]))
-    assert not tasks.answered(street(images=[bare, seen("2", "in", "220-20", below=True)]))
-    assert not tasks.answered(street(images=[of_the_other_end]))  # there the plate is missing now and then
-    assert not tasks.answered(street(images=[bare | {"date": "2023-12-18"}]))  # may have been opened since
-    assert not tasks.answered(street(images=[bare], **close_by))
-    cycleway = street(images=[bare], cycleway_signs=["241"])
-    assert not tasks.answered(cycleway) and tasks.priority(cycleway) == "medium"
-    assert "ein Radweg-Schild (241). Führt ein Radweg gegen die Einbahnrichtung" in instructions.text(cycleway)
-    assert not tasks.answered(street(images=[])) and not tasks.answered(street())
-    assert not tasks.answered(gap(images=[seen("1", "spot", "239")]))
+
+@pytest.mark.parametrize(
+    ("near", "tags", "routes", "clues"),
+    [
+        ([0, 0], {}, [], 1),  # nothing known around it: as in the middle of Germany
+        ([2, 20], {}, [], 0),
+        ([2, 20], {}, ["D8"], 1),
+        ([10, 20], {}, [], 2),
+        ([16, 20], {}, ["D8"], 4),
+        ([16, 20], {"maxspeed": "50"}, [], 2),
+        ([5, 15], {"highway": "tertiary"}, [], 0),
+        ([2, 20], {"maxspeed": "DE:urban"}, [], 0),
+    ],
+)
+def test_without_a_sign_it_depends_on_the_streets_around(near, tags, routes, clues):
+    [e] = street()["elements"]
+    record = street(near=near, routes=routes, elements=[e | {"tags": e["tags"] | tags}], images=[seen("1", "out")])
+    assert tasks.clues(record) == clues
+    assert tasks.no_task(record) == (None if clues else "nothing speaks for it")
+    assert tasks.priority(record) == ("medium" if clues > 1 else "low")
+    assert tasks.priority(record | {"images": []}) == "low"  # only for people who know the place
+
+
+def test_the_rides_say_nothing_about_a_street_that_is_oneway_for_some_time():
+    [e] = street()["elements"]
+    works = street(elements=[e | {"tags": e["tags"] | {"note": "Einbahnstraße bis Juni 2025"}}])
+    assert tasks.no_task(works) == "oneway for some time only, as a note says"
+    assert tasks.no_task(works | {"images": [seen("1", "out", "267", below=True)]}) is None
+    other = street(elements=[e | {"tags": e["tags"] | {"note": "Ergänzungsstraße mit besonderer Bedeutung"}}])
+    assert tasks.no_task(other) is None
 
 
 def test_the_text_says_whether_a_plate_was_seen():
@@ -186,7 +211,7 @@ def test_the_text_says_whether_a_plate_was_seen():
         street(images=[seen("1", "out", "267", below=True), seen("2", "in", "220-20", below=False)])
     )
     assert "(Hier wurde „Verbot der Einfahrt“ (267) erkannt und darunter noch ein Schild. Ist es" in text
-    assert "(Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Schild darunter." in text
+    assert "(Hier wurde das Einbahnstraßen-Schild (220) erkannt, ohne Zusatzschild für Räder." in text
 
 
 def at_track(number, entrance=0, **more):
@@ -242,9 +267,8 @@ def test_the_sign_decides_about_a_farm_track():
     signed = track(elements=[e | {"tags": e["tags"] | {"traffic_sign": "DE:260,1026-36"}}])
     opens, closes = track(signs=[at_track("260")], look_at=[]), track(signs=[], look_at=[at_track("250")])
     assert [tasks.priority(r) for r in (signed, opens, closes)] == ["high", "high", "medium"]
-    assert not any(tasks.unsigned(r) for r in (signed, opens, closes))
-    assert tasks.unsigned(track(signs=[], look_at=[], images=[seen("1", "entrance", entrance=0)]))
-    assert not tasks.unsigned(gap()) and not tasks.answered(opens)
+    assert not any(map(tasks.no_task, (signed, opens, closes)))
+    assert tasks.no_task(track(signs=[], look_at=[], images=[seen("1", "entrance", entrance=0)])) == "no sign known"
     assert "Das Schild steht schon in OSM und lässt Fahrräder durch." in instructions.text(signed)
     assert "laut `traffic_sign` für Räder frei" in instructions.text(signed)
 
@@ -483,9 +507,9 @@ def test_each_campaign_has_its_own_hashtag():
             ),
             "high",
         ),
-        (street(), "medium"),
-        (street(routes=["D8"]), "high"),
-        (street(images=[]), "low"),
+        (street(), "low"),
+        (street(routes=["D8"]), "medium"),
+        (street(routes=["D8"], images=[]), "low"),
     ],
 )
 def test_priority(record, priority):

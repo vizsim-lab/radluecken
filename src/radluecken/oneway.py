@@ -5,7 +5,9 @@ as one with rides both ways. Where OSM has neither oneway:bicycle nor a contrafl
 that is a question for a mapper: is there a sign "Radverkehr frei"?
 
 A street where only a few ride the wrong way is not a hint - some always do. What counts
-is the share against the direction.
+is the share against the direction. But many rides against it are no proof either: people do
+that where it is forbidden as well, and whether on the road or on the sidewalk the data do not
+say. A better clue is how many of the streets around are open (near, used by tasks.clues).
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from radluecken.rides import Rides
 # No main roads: their oneway ways are mostly carriageways, and rides against them are rides
 # on the wrong side. No service roads either, those are parking aisles and yards.
 STREETS = frozenset({"residential", "living_street", "unclassified", "pedestrian", "tertiary"})
+BACKWARD = ("-1", "reverse")  # values of oneway=*
 # Any of these says something about bicycles against the direction already.
 SAID = (
     "oneway:bicycle",
@@ -61,34 +64,50 @@ class Settings:
     min_share: float = 0.25
     min_length_m: float = 30.0
     min_coverage: float = 0.6  # share of the way with rides against the direction
+    near_m: float = 4000.0  # the streets around it
 
 
-def candidates(net: Network) -> np.ndarray:
-    """Ways one may ride one way only, with nothing said about bicycles."""
-    out = []
+# What OSM says about bicycles against the direction of a oneway street.
+NOTHING, OPEN, CLOSED = 1, 2, 3
+
+
+def streets(net: Network) -> np.ndarray:
+    """Per way NOTHING, OPEN or CLOSED, 0 when it is no oneway street or has rules of its own."""
+    out = np.zeros(len(net.way_id), np.int8)
     for w, t in enumerate(net.tags):
         if t.get("highway") not in STREETS or t.get("junction") in ("roundabout", "circular"):
             continue
-        if not is_oneway(net, w):
-            continue
-        if any(t.get(k) for k in SAID):
-            continue
-        out.append(w)
-    return np.array(out, int)
+        if is_oneway(net, w):
+            said = any(t.get(k) for k in SAID)
+            out[w] = NOTHING if not said else CLOSED if t.get("oneway:bicycle") == "yes" else 0
+        elif t.get("oneway") in ("yes", "true", "1", *BACKWARD) and net.fwd[w] == net.bwd[w] == rules.OPEN:
+            out[w] = OPEN
+    return out
 
 
-def find(net: Network, rides: Rides, in_area=None, e: Settings = Settings()) -> pd.DataFrame:
-    """One row per street stretch: way indices, rides with and against, share, length."""
+def find(net: Network, rides: Rides, area=None, e: Settings = Settings()) -> pd.DataFrame:
+    """One row per stretch of street about which OSM says nothing: way indices, rides with and against,
+    share, length. And "near": of the oneway streets around it that many rode against, how many are open
+    to bicycles in OSM, and how many there are."""
+    said = streets(net)
+    t = _count(net, rides, said > 0, e)
+    found = _merge_streets(t[said[t["way"]] == NOTHING], net, e)
+    x, y = found["x"].to_numpy(float), found["y"].to_numpy(float)
+    if area is not None:
+        inside = shapely.contains_xy(area, x, y)
+        found, x, y = found[inside], x[inside], y[inside]
+    busy = t.loc[(t["against"] >= e.min_against) & (t["length"] >= e.min_length_m), "way"].to_numpy(int)
+    middle = np.array([net.segments(w)[len(net.segments(w)) // 2] for w in busy], int)
+    tree, is_open = shapely.STRtree(net.lines[middle]), said[busy] == OPEN
+    around = [tree.query(spot, "dwithin", distance=e.near_m) for spot in shapely.points(x, y)]
+    return found.assign(near=[(int(is_open[k].sum()), len(k)) for k in around])
+
+
+def _count(net: Network, rides: Rides, wanted: np.ndarray, e: Settings) -> pd.DataFrame:
+    """The rides with and against the direction of the wanted ways."""
     f = rides
-    ways = candidates(net)
-    is_candidate = np.zeros(len(net.way_id), bool)
-    is_candidate[ways] = True
-
     ax, ay, bx, by = f.x[f.src], f.y[f.src], f.x[f.dst], f.y[f.dst]
-    good = f.length >= 5
-    if in_area is not None:
-        good &= in_area[f.src]
-    q = np.flatnonzero(good)
+    q = np.flatnonzero(f.length >= 5)
     mid = shapely.points((ax[q] + bx[q]) / 2, (ay[q] + by[q]) / 2)
     i, s = net.tree.query(mid, predicate="dwithin", distance=e.reach_m)
     dx, dy = net.x[net.sb[s]] - net.x[net.sa[s]], net.y[net.sb[s]] - net.y[net.sa[s]]
@@ -102,12 +121,11 @@ def find(net: Network, rides: Rides, in_area=None, e: Settings = Settings()) -> 
     first = np.ones(len(i), bool)
     first[1:] = i[1:] != i[:-1]
     i, s, c = i[first], s[first], c[first]
-    m = is_candidate[net.sw[s]]
+    m = wanted[net.sw[s]]
     i, s, c = i[m], s[m], c[m]
     w = net.sw[s]
-    if not len(w):
-        return pd.DataFrame(columns=COLUMNS)
-    along = np.where(net.fwd[w] == rules.OPEN, c > 0, c < 0)
+    backward = np.array([t.get("oneway") in BACKWARD for t in net.tags], bool)
+    along = np.where(backward[w], c < 0, c > 0)
     ways, at = np.unique(w, return_inverse=True)
     length = np.bincount(net.sw, net.sl, len(net.way_id))[ways]
     t = pd.DataFrame({"way": ways, "length": length})
@@ -116,7 +134,7 @@ def find(net: Network, rides: Rides, in_area=None, e: Settings = Settings()) -> 
         rides_m = np.bincount(at[side], (f.length[q[i]] * f.count[q[i]])[side], len(ways))
         t[f"m_{name}"] = metres
         t[name] = np.round(rides_m / np.maximum(np.maximum(metres, 0.8 * length), 1)).astype(int)
-    return _merge_streets(t, net, e)
+    return t
 
 
 def gates(net: Network, ways) -> dict[str, list]:

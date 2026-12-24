@@ -62,7 +62,7 @@ def build(records, out: Path, answers: dict | None = None, asked: date | None = 
     public = dict.fromkeys(SHOWN, True) if answers is None else {c: a["public"] for c, a in answers.items()}
     if answers is not None:
         records = [r for r in records if r["id"] in states.get(r["campaign"], {})]
-    records = [r for r in records if not tasks.answered(r) and not tasks.unsigned(r)]
+    records = [r for r in records if not tasks.no_task(r)]
     if not records:
         raise ValueError("no spots to show")
     shutil.rmtree(out, ignore_errors=True)

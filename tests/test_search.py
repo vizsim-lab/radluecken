@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 
 import pytest
+import shapely
 from world import AS_OF, degrees
 
 from radluecken import findings, gaps, oneway
@@ -225,6 +226,32 @@ def test_two_ways_of_one_street_are_one_finding(world):
     world.ride([(0, 0), (320, 0)], there=60, back=40)
     [r] = oneways(world)
     assert len(r["elements"]) == 2
+
+
+def test_how_many_streets_around_are_open_to_bicycles(world):
+    """Only those that many rode against count, up to 4 km away."""
+
+    def street(y, back=40, **tags):
+        world.way([(0, y), (300, y)], highway="residential", oneway="yes", **tags)
+        world.ride([(0, y), (300, y)], there=60, back=back)
+
+    street(0)
+    street(200, oneway__bicycle="no")
+    street(400, cycleway="opposite")
+    street(600, oneway__bicycle="yes")
+    street(800, oneway__bicycle="no", back=5)
+    street(4500, oneway__bicycle="no")
+    [r] = oneways(world)
+    assert r["near"] == [2, 4]
+
+
+def test_only_streets_within_the_area(world):
+    world.way([(0, 0), (300, 0)], highway="residential", oneway="yes")
+    world.ride([(0, 0), (300, 0)], there=60, back=40)
+    net = world.net()
+    x, y = net.x.mean(), net.y.mean()
+    assert len(oneway.find(net, world.rides(), shapely.box(x - 100, y - 100, x + 100, y + 100))) == 1
+    assert oneway.find(net, world.rides(), shapely.box(x + 200, y, x + 900, y + 100)).empty
 
 
 def test_the_file_says_how_old_it_is(world):

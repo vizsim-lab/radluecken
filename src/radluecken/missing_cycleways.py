@@ -31,7 +31,7 @@ from radluecken.cycle_routes import (
     verdict,
     ways_around,
 )
-from radluecken.findings import SHOWN_TAGS
+from radluecken.findings import KEPT_TAGS
 from radluecken.sidepaths import Net, Roads, signposted
 
 # What is there instead.
@@ -381,7 +381,7 @@ def _record(roads: Roads, gap: Gap, true, as_of) -> dict:
                 "kind": kind,
                 "metres": round(float(m), 1),
                 "name": ways.tags[i].get("name"),
-                "tags": {k: ways.tags[i][k] for k in (*SHOWN_TAGS, *CLAIMS) if k in ways.tags[i]},
+                "tags": {k: ways.tags[i][k] for k in (*KEPT_TAGS, *CLAIMS) if k in ways.tags[i]},
             }
             for i, m in metres.most_common()
         ]

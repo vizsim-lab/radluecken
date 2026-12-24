@@ -15,7 +15,64 @@ from radluecken import classify, instructions, sidepaths
 from radluecken.missing_cycleways import CLOSED, PATH
 
 PRIORITIES = ("high", "medium", "low")
-ANSWERED_YEARS = 3  # streets are opened to bicycles from time to time
+
+# --- Which findings are worth a task ----------------------------------------
+
+ANSWERED_YEARS = 6  # streets are opened to bicycles from time to time
+TEMPORARY = re.compile(r"bau(stelle|arbeit)|umbau|sanierung|umleitung|sperrung|einbahn", re.I)
+OPEN_AROUND = (0.3, 0.45, 0.6)  # shares of the streets around one, see clues()
+FAST_KMH = 50  # only streets with 30 km/h or less are opened as a rule
+
+
+def no_task(record) -> str | None:
+    """Why nobody needs to look at a finding, None when it makes a task."""
+    if record["campaign"] == "farm_tracks" and not _sign_known(record):
+        return "no sign known"
+    if record["campaign"] != "oneways" or _plate(record) or record.get("signs"):
+        return None
+    if any(_no_entry_for_all(i) and i["date"] >= _years_before(record, ANSWERED_YEARS) for i in _images(record)):
+        return "“no entry” without a plate for bicycles"
+    if any(TEMPORARY.search(e["tags"].get(k) or "") for e in record["elements"] for k in ("note", "fixme")):
+        return "oneway for some time only, as a note says"
+    return None if clues(record) > 0 else "nothing speaks for it"
+
+
+def clues(record) -> int:
+    """How much speaks for a oneway street being open to bicycles, as long as no sign is known: one point for
+    each step of OPEN_AROUND that the share of open streets around it reaches and one for a cycle route, one
+    less for a larger or faster road. Of the streets with a known sign 17 % were open without a point, 36 %
+    with one, 46 % with two, 70 % with more (docs/oneways.md). The rides say nothing about it: people go
+    against the direction where it is allowed and where it is not."""
+    is_open, streets = record["near"]
+    share = (is_open + 2) / (streets + 5)  # as if there were five more, two of them open
+    tags = record["elements"][0]["tags"]
+    speed = re.match(r"\d+", tags.get("maxspeed") or "")
+    large = tags["highway"] in ("tertiary", "unclassified") or bool(speed and int(speed[0]) >= FAST_KMH)
+    return sum(share >= step for step in OPEN_AROUND) + bool(record.get("routes")) - large
+
+
+def _sign_known(record) -> bool:
+    """Whether anything is known about the sign at a farm track, from Mapillary or in OSM. Without it there
+    may be images all the same, but hardly any of them shows a sign (one of 48 looked at)."""
+    return bool(record.get("signs") or record.get("look_at") or _signed(record))
+
+
+def _images(record) -> list:
+    return record.get("images") or []
+
+
+def _plate(record) -> bool:
+    """Whether a plate hangs below a sign at one end of the street."""
+    return any(image.get("below") for image in _images(record))
+
+
+def _no_entry_for_all(image) -> bool:
+    return image["sign"] == "267" and image.get("below") is False
+
+
+def _years_before(record, years: int) -> str:
+    return f"{int(record['as_of'][:4]) - years}{record['as_of'][4:]}"
+
 
 # --- What to do first -------------------------------------------------------
 
@@ -49,22 +106,12 @@ def priority(record) -> str:
 
 
 def _of_oneway(record) -> str:
-    """By what hangs at its ends. How many rode against the direction says nothing about it: people do
-    that where it is allowed and where it is not."""
-    images = record.get("images") or []
-    plates = [i["below"] for i in images if "below" in i]
-    if any(plates):
-        return "high"  # there is a plate, though not every one is for bicycles
-    if record.get("signs"):  # one for bicycles close by, maybe about another street
-        return "medium" if any(_no_entry_for_all(i) for i in images) else "high"
-    if record.get("cycleway_signs"):
-        return "medium"  # perhaps a cycleway leads against the direction
-    if plates:
-        return "low"  # a sign without one, but the image is old or shows the wrong end
-    if record.get("routes"):
+    """By what hangs at its ends, else by what speaks for it."""
+    if _plate(record):
         return "high"
-    an_end = "images" not in record or any(i["where"] != "street" for i in images)
-    return "medium" if an_end else "low"  # nothing to decide it by yet, the signs hang at the ends
+    if record.get("signs"):  # one for bicycles close by, maybe about another street
+        return "medium" if any(map(_no_entry_for_all, _images(record))) else "high"
+    return "medium" if clues(record) > 1 else "low"
 
 
 def _of_farm_track(record) -> str:
@@ -95,29 +142,6 @@ def _of_missing_cycleway(record) -> str:
 def _signed(record) -> bool:
     """Whether traffic_sign=* on one of the ways says that bicycles may ride there."""
     return any(classify.sign_says(e["tags"]) for e in record["elements"])
-
-
-def unsigned(record) -> bool:
-    """Whether nothing is known about the sign at a farm track, neither from Mapillary nor in OSM. No task
-    then: there may be images all the same, but hardly any of them shows a sign (one of 48 looked at)."""
-    known = record.get("signs") or record.get("look_at") or _signed(record)
-    return record["campaign"] == "farm_tracks" and not known
-
-
-def _no_entry_for_all(image) -> bool:
-    return image["sign"] == "267" and image.get("below") is False
-
-
-def answered(record) -> bool:
-    """Whether the signs already say that OSM is right: "no entry" at the end of a oneway street with
-    nothing below it, on images that are not too old, no plate for bicycles close by and no cycleway
-    that could lead against the direction. No task then."""
-    if record["campaign"] != "oneways" or record.get("signs") or record.get("cycleway_signs"):
-        return False
-    images = record.get("images") or []
-    since = f"{int(record['as_of'][:4]) - ANSWERED_YEARS}{record['as_of'][4:]}"
-    closed = any(_no_entry_for_all(i) and i["date"] >= since for i in images)
-    return closed and not any(i.get("below") for i in images)
 
 
 # --- Features ---------------------------------------------------------------

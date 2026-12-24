@@ -33,8 +33,8 @@ ORDER = (
     classify.MISSING,
 )
 
-# Tags a mapper gets to see, in this order.
-SHOWN_TAGS = (
+# Tags of an element that go with a finding: what a mapper gets to see, and what tasks.py needs.
+KEPT_TAGS = (
     "highway",
     "footway",
     "crossing",
@@ -57,6 +57,9 @@ SHOWN_TAGS = (
     "opening_date",
     "bridge",
     "tunnel",
+    "maxspeed",
+    "note",
+    "fixme",
 )
 
 SIDEWALK_M = 60.0  # more sidewalk than this in one piece: people ride there, but the map is right
@@ -100,7 +103,7 @@ def _way_element(net: Network, way: int, kind: str, metres: float):
         "kind": kind,
         "metres": round(metres, 1),
         "name": tags.get("name"),
-        "tags": {k: tags[k] for k in SHOWN_TAGS if k in tags},
+        "tags": {k: tags[k] for k in KEPT_TAGS if k in tags},
         "edited": datetime.fromtimestamp(int(net.edited[way])).date().isoformat(),
     }
 
@@ -126,7 +129,7 @@ def _element(cause, net: Network, kind: str):
             "kind": kind,
             "metres": 0,
             "name": None,
-            "tags": {k: tags[k] for k in SHOWN_TAGS if k in tags},
+            "tags": {k: tags[k] for k in KEPT_TAGS if k in tags},
         }
     element = _way_element(net, cause.way, kind, cause.metres)
     if cause.reason == CONNECTION:
@@ -266,6 +269,7 @@ def from_oneways(table, net: Network, as_of: date):
                 "along": int(z.along),
                 "against": int(z.against),
                 "share": round(float(z.share), 3),
+                "near": list(z.near),  # of the oneway streets around it how many are open, and how many there are
                 "length": round(float(z.length)),
                 "route": {
                     "start": _degrees(*c[0]),

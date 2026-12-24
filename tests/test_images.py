@@ -117,7 +117,7 @@ def test_a_plate_for_bicycles_comes_first():
     assert [(i["id"], i["where"]) for i in found] == [("plate", "street"), ("no entry", "out")]
 
 
-def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it():
+def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it(monkeypatch):
     left, right = sign("267", "left", -4, 98), sign("267", "right", 4, 98)
     of_sign = {
         "left": [
@@ -128,7 +128,7 @@ def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it():
 
     def end(*with_plate, not_there=()):
         def plate_below(image, number):
-            return None if image in not_there else image in with_plate
+            return None if image["id"] in not_there else image["id"] in with_plate
 
         [found] = images._of_oneway(oneway(look_at=[left, right]), of_sign, nothing, plate_below)
         return found["id"], found.get("below")
@@ -139,6 +139,8 @@ def test_most_images_of_a_sign_decide_whether_a_plate_hangs_below_it():
     assert end("left 6") == ("left 9", False)  # older ones are not asked
     assert end("right 5") == ("right 5", True)  # it hangs on one side of the street only
     assert end(not_there=("left 9", "left 8", "left 7", "right 5")) == ("left 9", None)
+    monkeypatch.setattr(images, "other_plates", lambda: {"left 6": "Linienverkehr frei"})  # what someone has read
+    assert end("left 9", "left 8", "left 7") == ("left 6", False)
 
 
 def test_without_a_detected_sign_the_view_into_the_street():
@@ -306,9 +308,14 @@ def test_a_sign_that_is_gone_does_not_spoil_the_others():
     assert client.session.calls[0][1]["ids"] == "1,2"
 
 
-def detection(value, left, top, right, bottom):
-    """A box in an image of 4096 x 4096, the way the API sends it."""
+def detection(value, left, top, right, bottom, corners=4):
+    """What was detected in this box, the way the API sends it: on a grid of 4096 x 4096. With more than four
+    corners it is round."""
     ring = [(left, top), (right, top), (right, bottom), (left, bottom), (left, top)]
+    if corners > 4:
+        turns = [2 * math.pi * k / corners for k in (*range(corners), 0)]
+        x, y, across, down = (left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2
+        ring = [(round(x + across * math.cos(t)), round(y + down * math.sin(t))) for t in turns]
     layer = {"name": "mpy-or", "features": [{"geometry": {"type": "Polygon", "coordinates": [ring]}, "properties": {}}]}
     tile = mapbox_vector_tile.encode([layer], default_options={"y_coord_down": True})
     return {"value": value, "geometry": base64.b64encode(tile).decode()}
@@ -321,8 +328,11 @@ SIGN, NO_STOPPING = "object--traffic-sign--front", "regulatory--no-stopping--g1"
     ("others", "found"),
     [
         ([(SIGN, 1010, 1110, 1090, 1160)], True),
-        ([(SIGN, 1000, 1000, 1100, 1160)], True),  # sign and plate in one
-        ([("regulatory--bicycles-only--g1", 1000, 1110, 1100, 1210)], True),  # no plate, but as good
+        ([(SIGN, 1010, 1110, 1090, 1190, 24)], False),  # round, so it is a sign of its own
+        ([(SIGN, 1035, 1110, 1065, 1140)], False),  # small, about a hydrant
+        ([("regulatory--bicycles-only--g1", 1000, 1110, 1100, 1210, 24)], True),  # no plate, but as good
+        ([("regulatory--no-bicycles--g1", 1000, 1110, 1100, 1210, 24)], False),
+        ([(SIGN, 1010, 1110, 1090, 1160), ("complementary--except-trams--g1", 1010, 1110, 1090, 1160)], False),
         ([(SIGN, 1000, 1000, 1100, 1100)], False),  # the sign itself
         ([(SIGN, 1010, 840, 1090, 890)], False),  # above it
         ([(SIGN, 1090, 1110, 1170, 1160)], False),  # at the next pole
@@ -337,17 +347,32 @@ def test_a_plate_hangs_right_below_its_sign(others, found):
     small = ("regulatory--no-entry--g1", 1300, 1070, 1330, 1100)
     large = ("regulatory--no-entry--g1", 1000, 1000, 1100, 1100)
     client = mapillary((200, {"data": [detection(*d) for d in (small, large, *others)]}))
-    assert client.plate_below("7", "267") is found
+    assert client.plate_below({"id": "7"}, "267") is found
     assert client.session.calls[0][0] == "https://graph.mapillary.com/7/detections"
-    assert mapillary((200, {"data": [detection(*d) for d in others]})).plate_below("7", "267") is None
+    assert mapillary((200, {"data": [detection(*d) for d in others]})).plate_below({"id": "7"}, "267") is None
 
 
-def test_the_plate_below_a_flat_sign_is_larger_than_the_sign_is_high():
-    oneway_sign = ("regulatory--one-way-right--g1", 1000, 1000, 1160, 1060)
-    for gap_below, found in ((100, True), (140, False)):
-        plate = (SIGN, 1040, 1060 + gap_below, 1120, 1120 + gap_below)
-        client = mapillary((200, {"data": [detection(*oneway_sign), detection(*plate)]}))
-        assert client.plate_below("7", "220-20") is found
+@pytest.mark.parametrize(
+    ("below", "found"),
+    [
+        ((SIGN, 1040, 1065, 1120, 1130), True),
+        ((SIGN, 1040, 1065, 1120, 1145, 24), False),  # "no stopping" hangs there most of the time
+        ((SIGN, 1040, 1100, 1120, 1165), False),  # too far down
+        (("complementary--bike-route--g1", 1040, 1065, 1120, 1130), True),
+        (("regulatory--bicycles-only--g1", 1040, 1065, 1120, 1145, 24), False),  # leads the way of the arrow, too
+    ],
+)
+def test_the_plate_below_a_oneway_sign_is_higher_than_the_sign(below, found):
+    client = mapillary((200, {"data": [detection("regulatory--one-way-right--g1", 1000, 1000, 1160, 1060)]}))
+    client.session.answers[0][1]["data"].append(detection(*below))
+    assert client.plate_below({"id": "7"}, "220-20") is found
+
+
+def test_an_outline_has_the_shape_it_has_in_the_image():
+    """The API lays a square grid over every image, so what looks upright there may be flat."""
+    outline = images._outline(detection(SIGN, 1000, 1110, 1100, 1210)["geometry"], {"width": 4000, "height": 2000})
+    left, top, right, bottom = outline.bounds
+    assert (right - left) / (bottom - top) == pytest.approx(2)
 
 
 def test_a_busy_server_is_asked_again(monkeypatch):

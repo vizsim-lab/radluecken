@@ -53,6 +53,7 @@ TAGS = tuple(k for k in rules.KEYS if not k.startswith("_")) + (
     "cycleway:surface",
     "sidewalk",
     "smoothness",
+    "maxspeed",
     "wheelchair",
     "opening_hours",
 )
