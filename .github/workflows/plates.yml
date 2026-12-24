@@ -1,0 +1,34 @@
+# What hangs below the signs, only on this branch.
+name: Plates
+
+on:
+  push:
+    branches: [cycle-routes]
+    paths: [scripts/plates.py, .github/workflows/plates.yml]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sheets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@v7
+        with:
+          ref: results
+          path: data/last
+      - run: uv run --script scripts/plates.py data/last/findings.json sheets
+        env:
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sheets && git commit -q -m "Sheets of signs [skip ci]"
+          git pull -q --rebase origin cycle-routes && git push -q origin HEAD:cycle-routes
