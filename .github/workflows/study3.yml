@@ -1,0 +1,39 @@
+# What the town and the plates tell, only on this branch.
+name: Study 3
+
+on:
+  push:
+    branches: [cycle-routes]
+    paths: [scripts/study3.py, .github/workflows/study3.yml]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/mapillary_trafficsigns
+          key: signs-51059932384
+          fail-on-cache-miss: true
+      - uses: actions/checkout@v7
+        with:
+          ref: results
+          path: data/last
+      - run: uv run --locked --with pillow python scripts/study3.py study/streets.ndjson.gz data/last/findings.json study
+        env:
+          MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add study/town.json study/below.json && git commit -q -m "Study of towns and plates [skip ci]"
+          git pull -q --rebase origin cycle-routes && git push -q origin HEAD:cycle-routes
