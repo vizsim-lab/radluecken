@@ -22,36 +22,7 @@ env:
   OSM_RUN: "51059932384"
 
 jobs:
-  old:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        day: ["200101"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends osmium-tool
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: study-*
-          merge-multiple: true
-          path: data/study
-          run-id: 51525200404
-          github-token: ${{ github.token }}
-      - run: uv run --locked python scripts/oneway_study.py old "$DAY" data/study
-        env:
-          DAY: ${{ matrix.day }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: older-${{ matrix.day }}
-          path: data/study/old-*.json
-          overwrite: true
-          retention-days: 3
-
   signs:
-    needs: old
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -81,6 +52,8 @@ jobs:
           pattern: older-*
           merge-multiple: true
           path: data/study
+          run-id: 51527415765
+          github-token: ${{ github.token }}
       - run: uv run --locked python scripts/oneway_study.py signs data/study
         env:
           MAPILLARY_ACCESS_TOKEN: ${{ secrets.MAPILLARY_ACCESS_TOKEN }}
