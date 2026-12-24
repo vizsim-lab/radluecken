@@ -75,7 +75,8 @@ Nicht jede ist freigegeben: Auch „Kein Fehler“ ist ein gutes Ergebnis.
 """
         + _HOW.format(
             how="Ein Skript zählt, wie viele Fahrten in welche Richtung gingen. Eine Aufgabe wird daraus ab "
-            "20 Fahrten und einem Viertel gegen die Einbahnrichtung."
+            "20 Fahrten und einem Viertel gegen die Einbahnrichtung, und nur, wenn noch etwas für eine Freigabe "
+            "spricht: ein Zusatzschild auf einem Bild, eine Radroute oder viele freigegebene Einbahnstraßen ringsum."
         ),
         difficulty="easy",
         comment="Einbahnstraße: Radverkehr in Gegenrichtung geprüft",
