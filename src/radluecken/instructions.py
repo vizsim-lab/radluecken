@@ -867,8 +867,10 @@ def _photo(record, image) -> str:
 def _photo_map(record) -> str:
     """Without an image the link to the map of all images."""
     url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{_highlight(record)}"
-    note = "Aufnahmen und erkannte Schilder hier" if "images" not in record else "Vielleicht ist inzwischen eins da"
-    return f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n({note}.)"
+    note = (
+        "Aufnahmen und erkannte Schilder hier." if "images" not in record else "Vielleicht gibt es inzwischen ein Bild."
+    )
+    return f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n({note})"
 
 
 def _highlight(record) -> str:

@@ -109,7 +109,7 @@ def test_image_and_signs():
 def test_without_an_image_a_task_is_for_people_who_know_the_place():
     text = instructions.text(gap(images=[]))
     assert text.startswith("### 🚫 Kein Mapillary-Bild\n\n**Nur mit Ortskenntnis lösbar.** Kennst du die Stelle nicht")
-    assert "**Mapillary-Karte öffnen**" in text and "inzwischen" in text
+    assert "**Mapillary-Karte öffnen**" in text and "(Vielleicht gibt es inzwischen ein Bild.)" in text
     assert tasks.priority(gap(images=[])) == "low"
     assert instructions.text(gap()).startswith("### 🚧 Aufgabe")  # nobody asked for an image
 
