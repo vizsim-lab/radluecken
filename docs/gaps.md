@@ -17,7 +17,7 @@ People rode through, but a bicycle router on today's OpenStreetMap network canno
 5. **On purpose?** `bicycle=no`, steps, a sign DE:239 or DE:250 on the way, hours for bicycles (`bicycle:conditional`), works someone looked after within a year: the map is right, no task.
 6. **Second opinion.** Valhalla, built from the same extract, has to take a detour as well. The task links to that route on openstreetmap.org.
 
-Matching ways one to one does not work: the rides were snapped to the OSM network of about 2020, and only a quarter of the ridden segments in Berlin still lies on identical nodes.
+Matching ways one to one does not work: the rides were snapped to an [OSM network of February 2019](https://gdk.gdi-de.org/geonetwork/srv/api/records/577101943837442048), and only a quarter of the ridden segments in Berlin still lies on identical nodes.
 
 ![Bars: 525 became a task, 2,127 had fewer than 50 rides, 648 are mapped that way on purpose, at 644 Valhalla takes no detour, 309 are oneway streets, 245 are works](images/gaps-left-out.png)
 
@@ -31,7 +31,7 @@ Closed ways are mostly farm tracks tagged `vehicle=agricultural`, and most of th
 
 ## What comes first
 
-High priority goes to spots with a clue that bicycles may pass: a signed cycle route runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33. After that count the number of riders, and whether a short piece breaks the route. For 293 gaps there is a Mapillary image. The others are marked “only with local knowledge” and come last.
+High priority goes to spots with a clue that bicycles may pass: a signed cycle route runs there, or Mapillary has seen a sign 237, 240, 241, 1022-10 or 1000-33. After that count the number of riders, and whether a short piece breaks the route. For 293 gaps there is a Mapillary image. The tasks of the others begin with “🚫 Kein Mapillary-Bild” (no image) and come last.
 
 ![Six images that tasks link to](images/gaps-photos.jpg)
 

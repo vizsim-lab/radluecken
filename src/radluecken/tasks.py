@@ -53,8 +53,8 @@ def signs_say(record) -> bool | None:
 def clues(record) -> int:
     """How much speaks for a oneway street being open to bicycles, as long as no sign is known: one point for
     each step of OPEN_AROUND that the share of open streets around it reaches and one for a cycle route, one
-    less for a larger or faster road. Of the streets with a known sign 17 % were open without a point, 36 %
-    with one, 46 % with two, 70 % with more (docs/oneways.md). The rides say nothing about it: people go
+    less for a larger or faster road. Of the streets with a known sign 22 % were open without a point, 37 %
+    with one, 55 % with two, 65 % with more (docs/oneways.md). The rides say nothing about it: people go
     against the direction where it is allowed and where it is not."""
     is_open, streets = record["near"]
     share = (is_open + 2) / (streets + 5)  # as if there were five more, two of them open
