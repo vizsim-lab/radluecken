@@ -247,7 +247,8 @@ function fillList() {
   list.textContent = "";
   for (const spot of shown.slice(0, rowsShown)) {
     const text = element("span", label(spot));
-    text.append(element("small", KINDS[spot.kind] + (spot.route ? ` · ${spot.route}` : "")));
+    const facts = [KINDS[spot.kind], spot.image ? null : "kein Bild", spot.route];
+    text.append(element("small", facts.filter(Boolean).join(" · ")));
     const row = element("button");
     row.append(
       spot.rides

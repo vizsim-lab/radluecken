@@ -134,8 +134,9 @@ def add_signs(records, signs) -> int:
     shapes = []
     for r in records:
         spot = shape(r["geometry"])
-        if r.get("gates"):  # the signs of a oneway street hang there, maybe a few houses further on
-            spot = shapely.union(spot, shapely.multipoints([g[:2] for side in r["gates"].values() for g in side]))
+        gates = [g[:2] for side in (r.get("gates") or {}).values() for g in side]  # none in a ring
+        if gates:  # the signs of a oneway street hang there, maybe a few houses further on
+            spot = shapely.union(spot, shapely.multipoints(gates))
         shapes.append(shapely.transform(spot, transform, interleaved=False))
     i, j = shapely.STRtree(points).query(shapes, predicate="dwithin", distance=REACH_M)
     found = {}
@@ -147,8 +148,8 @@ def add_signs(records, signs) -> int:
         clues = ONEWAY_SIGNS if oneway else good
         answers = set((ONEWAY_ANSWERS if oneway else ANSWERS).values())
         nearest, look_at, cycleway = {}, [], set()
-        ends = shapely.multipoints([g[:2] for g in record["gates"]["out"]]) if record.get("gates") else None
-        ends = shapely.transform(ends, transform, interleaved=False) if ends else None
+        ends = [g[:2] for g in (record.get("gates") or {}).get("out", [])]
+        ends = shapely.transform(shapely.multipoints(ends), transform, interleaved=False) if ends else None
         for metres, b in sorted(found.get(a, [])):
             sign = {
                 "number": str(numbers[b]),

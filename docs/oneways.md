@@ -29,7 +29,7 @@ Mapillary seldom reads the plate below a sign, but it nearly always marks that t
 | 165 signs with nothing below | none had a plate for bicycles after all |
 | 85 signs with something below | 46 were clearly free for bicycles; the rest were plates for buses and trams, other signs, or too blurred to tell |
 
-High priority goes to streets where something hangs below the sign. For 636 streets there is an image. The others are marked “only with local knowledge”.
+High priority goes to streets where something hangs below the sign. For 636 streets there is an image. The tasks of the others begin with “🚫 Kein Mapillary-Bild” (no image) and are for people who know the place.
 
 ## What to keep in mind
 

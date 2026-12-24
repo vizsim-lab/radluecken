@@ -101,10 +101,22 @@ ALSO = {
 }
 
 UNSURE = "**Nicht zu erkennen?** Dann überspringe die Aufgabe bitte, statt zu raten."
-NO_IMAGE = (
-    "⚠️ **Nur mit Ortskenntnis:** Mapillary hat hier kein passendes Bild. Kennst du die Stelle nicht, überspringe "
-    "die Aufgabe bitte."
-)
+
+# Every task begins with whether there is an image. Without one it gets a heading of its own, so that nobody
+# reads the whole task to find that out.
+NO_IMAGE = "### 🚫 Kein Mapillary-Bild"
+ONLY_LOCALS = "**Nur mit Ortskenntnis lösbar.** Kennst du die Stelle nicht, überspringe die Aufgabe bitte."
+SIGN_IN_OSM = "**Lösbar ist die Aufgabe trotzdem:** Das Schild steht schon in OSM."
+FROM_ABOVE = {  # where aerial images may help
+    classify.UNCONNECTED: "Vielleicht zeigt das Luftbild, ob sich die Wege treffen, sonst weiß es nur, wer die Stelle "
+    "kennt.",
+    classify.MISSING: "Vielleicht zeigt das Luftbild, ob dort ein Weg ist, sonst weiß es nur, wer die Stelle kennt.",
+    "missing_cycleways": "Ob dort ein Radweg liegt, siehst du oft auf dem Luftbild. Welches Schild daran hängt, weiß "
+    "nur, wer die Stelle kennt.",
+}
+UNSEEN = "Hilft beides nicht, überspringe die Aufgabe bitte."
+# Findings that are not about a sign.
+WITHOUT_SIGN = {classify.BLOCKED, classify.UNCONNECTED, classify.OUTDATED, classify.MISSING}
 
 CROSSING = (
     "- Querung mit Radfurt oder Fahrrad-Symbol in der Ampel → `bicycle=yes`; fehlt die Radfurt in OSM, ergänze sie"
@@ -152,12 +164,28 @@ LINKS = {  # kind -> signs for the tool, wiki pages
 
 def text(record) -> str:
     """The task text of one finding, in Markdown."""
-    if record["campaign"] == "farm_tracks":
-        return _of_farm_track(record)
-    if record["campaign"] == "sidepaths":
-        return _of_sidepath(record)
-    if record["campaign"] == "missing_cycleways":
-        return _of_missing_cycleway(record)
+    of = {"farm_tracks": _of_farm_track, "sidepaths": _of_sidepath, "missing_cycleways": _of_missing_cycleway}
+    task = of.get(record["campaign"], _of_rides)(record)
+    return f"{_image_first(record)}\n\n{task}" if "images" in record else task
+
+
+def _image_first(record) -> str:
+    """Whether there is an image of the place, and whether a sign was found on it."""
+    images, kind = record["images"], record["kinds"][0]
+    if images:
+        signs = ", mit erkanntem Schild" if any(i["sign"] for i in images) else ", aber ohne erkanntes Schild"
+        what = f"Mapillary-Bild vorhanden{'' if kind in WITHOUT_SIGN else signs}"
+        return f"📷 **{what}:** [**Bild vom {_date(images[0]['date'])}**]({_photo(record, images[0])})"
+    if record["campaign"] == "farm_tracks" and any(classify.sign_says(e["tags"]) for e in record["elements"]):
+        return f"{NO_IMAGE}\n\n{SIGN_IN_OSM}"
+    if record["campaign"] == "sidepaths" and sidepaths.signed(record):
+        return f"{NO_IMAGE}\n\n{SIGN_IN_OSM}"
+    above = FROM_ABOVE.get(record["campaign"]) or FROM_ABOVE.get(kind)
+    return f"{NO_IMAGE}\n\n{f'{above} {UNSEEN}' if above else ONLY_LOCALS}"
+
+
+def _of_rides(record) -> str:
+    """The same for a gap and a oneway street, both found by the rides."""
     kind = record["kinds"][0]
     parts = [f"### 🚧 Aufgabe: {TITLE[kind]}\n\n{_what_happened(record)}"]
     elements = _elements(record["elements"])
@@ -278,7 +306,6 @@ def _route_names(record, most: int = 3) -> str:
 
 
 def _entrance_images(record) -> str:
-    highlight = "".join(f"&trafficSign[]={value}" for value in SIGNS | ANSWERS)
     lines, shown = [], set()
     for image in record.get("images") or []:
         sign, entrance = image["sign"], image.get("entrance")
@@ -286,14 +313,11 @@ def _entrance_images(record) -> str:
         shows = AT_ENTRANCE.get(sign, CYCLEWAY_AT_ENTRANCE.format(sign=sign)) if sign else VIEW_IN
         where = "vom Schild am Weg" if entrance is None else f"von der Einfahrt im {_side(record, entrance)}"
         lines.append(
-            f"- 📷 [**Mapillary-Bild {where}**]"
-            f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
+            f"- 📷 [**Mapillary-Bild {where}**]({_photo(record, image)}){BR}\n"
             f"({shows} Aufgenommen am **{_date(image['date'])}**.)"
         )
     found = "Außerdem hat Mapillary hier erkannt" if lines else "Mapillary hat hier erkannt"
-    if not lines:
-        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
-        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
+    lines = lines or [_photo_map(record)]
     others = [
         f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})"
         for s in (record.get("signs") or []) + (record.get("look_at") or [])
@@ -504,8 +528,6 @@ def _cycleway_images(record) -> str:
     """The images beside a road: of the signs at its cycleway, or where that is missing."""
     missing = record["campaign"] == "missing_cycleways"
     shows, view = (WHERE_MISSING, VIEW_BESIDE_ROAD) if missing else (AT_CYCLEWAY, VIEW_OF_ROAD)
-    known = {value: number for value, number in (SIGNS | ANSWERS).items() if number in shows}
-    highlight = "".join(f"&trafficSign[]={value}" for value in known)
     lines, shown = [], set()
     for image in record.get("images") or []:
         sign = image["sign"]
@@ -518,15 +540,10 @@ def _cycleway_images(record) -> str:
             if len(record["cycleways"]) > 1:
                 where += f" Richtung {_compass(record['cycleways'][image['cycleway']]['towards'])}"
         lines.append(
-            f"- 📷 [**Mapillary-Bild {where}**]"
-            f"(https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}){BR}\n"
+            f"- 📷 [**Mapillary-Bild {where}**]({_photo(record, image)}){BR}\n"
             f"({shows[sign] if sign else view} Aufgenommen am **{_date(image['date'])}**.)"
         )
-    if not lines:
-        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
-        if looked_without_result(record) and not sidepaths.signed(record):
-            lines.append(NO_IMAGE_BESIDE if missing else NO_IMAGE)
-        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
+    lines = lines or [_photo_map(record)]
     others = {}
     for sign in (record.get("signs") or []) + (record.get("look_at") or []):
         if sign["number"] not in shown:
@@ -544,10 +561,6 @@ WHERE_MISSING |= {
     "1022-10": "Hier wurde „Radverkehr frei“ (1022-10) erkannt. Hängt es unter einem Gehweg-Schild (239)?",
 }
 VIEW_BESIDE_ROAD = "Blick auf die Straße. Liegt daneben ein Radweg?"
-NO_IMAGE_BESIDE = (
-    "⚠️ **Kein Mapillary-Bild:** Ob dort ein Radweg liegt, siehst du oft auf dem Luftbild. Welches Schild daran hängt, "
-    "weiß nur, wer die Stelle kennt. Überspringe die Aufgabe, wenn beides nicht hilft."
-)
 CYCLEWAY_TAGS = """\
 - 237 (Radweg): `highway=cycleway` `bicycle=designated`
 - 240 (gemeinsamer Geh- und Radweg): `highway=path` `bicycle=designated` `foot=designated` `segregated=no`
@@ -812,11 +825,6 @@ def _check(record) -> str:
     return out
 
 
-def looked_without_result(record) -> bool:
-    """Whether Mapillary was asked for an image and has none. Without a token nobody asked."""
-    return "images" in record and not record["images"]
-
-
 # What an image shows, by where it was taken and the sign on it. The plate below the sign decides.
 IMAGE = {
     "spot": "Mapillary-Bild anzeigen",
@@ -855,23 +863,37 @@ VIEW = {
 }
 
 
+def _photo(record, image) -> str:
+    """The link to an image, on which the signs that matter are marked."""
+    return f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{_highlight(record)}"
+
+
+def _photo_map(record) -> str:
+    """Without an image the link to the map of all images."""
+    url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{_highlight(record)}"
+    note = "Aufnahmen und erkannte Schilder hier" if "images" not in record else "Vielleicht ist inzwischen eins da"
+    return f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n({note}.)"
+
+
+def _highlight(record) -> str:
+    if record["campaign"] in ("sidepaths", "missing_cycleways"):
+        numbers = WHERE_MISSING if record["campaign"] == "missing_cycleways" else AT_CYCLEWAY
+        classes = [value for value, number in (SIGNS | ANSWERS).items() if number in numbers]
+    else:
+        classes = SIGNS | (ONEWAY_ANSWERS if record["campaign"] == "oneways" else ANSWERS)
+    return "".join(f"&trafficSign[]={value}" for value in classes)
+
+
 def _image_line(record) -> str:
-    classes = SIGNS | (ONEWAY_ANSWERS if record["campaign"] == "oneways" else ANSWERS)
-    highlight = "".join(f"&trafficSign[]={value}" for value in classes)
     lines = []
     for image in record.get("images") or []:
-        url = f"https://www.mapillary.com/app/?pKey={image['id']}&focus=photo{highlight}"
         sign, texts = image["sign"], {True: WITH_PLATE, False: WITHOUT_PLATE}.get(image.get("below"), SHOWS)
         shows = texts.get(sign, f"Hier wurde das Zeichen {sign} erkannt.") if sign else VIEW[image["where"]]
         if sign == "267" and texts is WITHOUT_PLATE and record.get("cycleway_signs"):
             shows = BESIDE_CYCLEWAY.format(signs=", ".join(record["cycleway_signs"]))
         taken = f"Aufgenommen am **{_date(image['date'])}**."
-        lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({url}){BR}\n({shows} {taken})")
-    if not lines:
-        url = f"https://www.mapillary.com/app/?lat={record['lat']:.6f}&lng={record['lon']:.6f}&z=18{highlight}"
-        if looked_without_result(record):
-            lines.append(NO_IMAGE)
-        lines.append(f"- 📷 [**Mapillary-Karte öffnen**]({url}){BR}\n(Aufnahmen und erkannte Schilder hier.)")
+        lines.append(f"- 📷 [**{IMAGE[image['where']]}**]({_photo(record, image)}){BR}\n({shows} {taken})")
+    lines = lines or [_photo_map(record)]
     if record.get("signs"):
         found = ", ".join(
             f"[**{s['number']}**]({SIGN_TOOL}{s['number']}) (zuletzt {_date(s['last_seen'])})" for s in record["signs"]

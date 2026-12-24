@@ -107,9 +107,41 @@ def test_image_and_signs():
 
 
 def test_without_an_image_a_task_is_for_people_who_know_the_place():
-    assert "Nur mit Ortskenntnis" in instructions.text(gap(images=[]))
+    text = instructions.text(gap(images=[]))
+    assert text.startswith("### 🚫 Kein Mapillary-Bild\n\n**Nur mit Ortskenntnis lösbar.** Kennst du die Stelle nicht")
+    assert "**Mapillary-Karte öffnen**" in text and "inzwischen" in text
     assert tasks.priority(gap(images=[])) == "low"
-    assert "Nur mit Ortskenntnis" not in instructions.text(gap())  # nobody asked for an image
+    assert instructions.text(gap()).startswith("### 🚧 Aufgabe")  # nobody asked for an image
+
+
+@pytest.mark.parametrize(
+    ("record", "place"),
+    [
+        (gap, {"where": "spot"}),
+        (street, {"where": "out"}),
+        (track, {"where": "entrance", "entrance": 0}),
+        (road, {"where": "cycleway", "cycleway": 0}),
+        (stretch, {"where": "cycleway", "cycleway": 0}),
+    ],
+)
+def test_every_text_begins_with_whether_there_is_an_image(record, place):
+    with_sign, without = seen("7", sign="240", **place), seen("8", **place)
+    first = instructions.text(record(images=[with_sign, without])).splitlines()[0]
+    assert first.startswith("📷 **Mapillary-Bild vorhanden, mit erkanntem Schild:** [**Bild vom 12.09.2026**](https://")
+    assert "?pKey=7&focus=photo&trafficSign[]=" in first
+    first = instructions.text(record(images=[without])).splitlines()[0]
+    assert first.startswith("📷 **Mapillary-Bild vorhanden, aber ohne erkanntes Schild:** [**Bild vom 12.09.2026**](")
+    nothing = instructions.text(record(images=[]))
+    assert nothing.startswith("### 🚫 Kein Mapillary-Bild\n\n") and nothing.count("### 🚧 Aufgabe") == 1
+
+
+def test_where_a_sign_does_not_matter_or_is_known_the_first_line_says_so():
+    barrier = instructions.text(gap(kinds=["barrier"], images=[seen("7", "spot")]))
+    assert barrier.startswith("📷 **Mapillary-Bild vorhanden:** [**Bild vom 12.09.2026**]")
+    assert "Vielleicht zeigt das Luftbild" in instructions.text(gap(kinds=["missing_way"], images=[]))[:120]
+    e = track()["elements"][0]
+    signed = track(images=[], elements=[e | {"tags": e["tags"] | {"traffic_sign": "DE:260"}}])
+    assert "**Lösbar ist die Aufgabe trotzdem:** Das Schild steht schon in OSM." in instructions.text(signed)[:140]
 
 
 def test_the_images_of_a_oneway_street_say_which_end_they_show():
@@ -319,7 +351,7 @@ def test_the_images_of_a_cycleway_say_what_they_show():
     assert "(Blick auf die Straße. Hängt am Radweg daneben ein blaues Schild? Aufgenommen am" in text
     assert "- 🛑 Mapillary hat hier erkannt: [**239**]" in text
     nothing = instructions.text(road(images=[], signs=[]))
-    assert "Nur mit Ortskenntnis" in nothing and "Mapillary-Karte öffnen" in nothing
+    assert "Nur mit Ortskenntnis" in nothing[:80] and "Mapillary-Karte öffnen" in nothing
 
 
 def test_the_blue_sign_decides_which_route_comes_first():
@@ -332,6 +364,7 @@ def test_the_blue_sign_decides_which_route_comes_first():
     assert order == ["high", "high", "medium", "low", "low"]
     text = instructions.text(signed)
     assert "Das blaue Schild steht schon in OSM.\n" in text and "Nur mit Ortskenntnis" not in text
+    assert "Das Schild steht schon in OSM." in instructions.text(signed | {"images": []})[:140]
 
 
 def test_the_task_of_a_route_beside_its_cycleway():
@@ -412,7 +445,7 @@ def test_the_images_where_a_cycleway_is_missing():
     assert "(240) erkannt. Steht „Ende“ darunter, hört er dort auf. Aufgenommen am" in text and "DE:237)" in text
     text = instructions.text(stretch(images=[seen("2", "road")]))
     assert "(Blick auf die Straße. Liegt daneben ein Radweg? Aufgenommen am" in text
-    assert "**Kein Mapillary-Bild:** Ob dort ein Radweg liegt" in instructions.text(stretch(images=[]))
+    assert "Kein Mapillary-Bild\n\nOb dort ein Radweg liegt" in instructions.text(stretch(images=[]))
 
 
 def test_a_missing_cycleway_that_is_most_likely_there_comes_first():

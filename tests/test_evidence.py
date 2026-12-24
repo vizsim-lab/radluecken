@@ -46,6 +46,11 @@ def test_signs_that_answer_the_question_either_way(signs):
     assert "cycleway_signs" not in near
 
 
+def test_a_ring_of_oneway_streets_has_no_ends(signs):
+    ring = street(gates={"in": [], "out": []})
+    assert evidence.add_signs([ring], signs) == 1 and ring["cycleway_signs"] == []
+
+
 def test_missing_sign_files_are_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         evidence.read_signs(tmp_path, date(2026, 12, 19))
