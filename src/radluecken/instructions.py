@@ -82,8 +82,8 @@ Zu klären ist, was auf den Schildern steht:
 - „Radverkehr frei“ (1022-10) unter „Verbot der Einfahrt“ (267) am Ende der Straße → `oneway:bicycle=no`
 - „Radverkehr im Gegenverkehr“ (1000-33) unter dem Einbahnstraßen-Schild (220) am Anfang → `oneway:bicycle=no`
 - ein Radweg (237, 240 oder 241) führt daneben gegen die Einbahnrichtung → fehlt er in OSM, trage ihn ein
-- 267 ist gut zu sehen, aber ohne Zusatzschild → „Kein Fehler“ (Not an Issue). \
-`oneway:bicycle=yes` ist dann nicht nötig.""",
+- 267 ist gut zu sehen, aber ohne „Radverkehr frei“ → „Kein Fehler“ (Not an Issue), auch wenn „Linienverkehr frei“ \
+darunter steht. `oneway:bicycle=yes` ist dann nicht nötig.""",
 }
 
 # The same in one line, for the further causes of a finding.
